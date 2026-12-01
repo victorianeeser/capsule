@@ -240,7 +240,7 @@ export function FavoritesGrid() {
   const nav = useNavigate()
   const favs = state.outfits.filter((o) => o.isFavorite && o.itemIds.length).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   const wear = (o: (typeof favs)[number]) => { setDraft({ date: tomorrow, itemIds: o.itemIds, layout: o.layout, occasion: occasionLabel(state, tomorrow) }); nav(`/planner/details?date=${tomorrow}`) }
-  const build = () => { setDraft({ date: tomorrow, itemIds: [], occasion: occasionLabel(state, tomorrow) }); nav(`/planner/add?date=${tomorrow}`) }
+  const build = () => { setDraft({ date: tomorrow, itemIds: [], occasion: occasionLabel(state, tomorrow), forOutfits: true }); nav(`/planner/add?date=${tomorrow}`) }
   const snap = (
     <Link to="/closet/snap" className="press flex items-center gap-3 rounded-lg bg-surface p-4">
       <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary text-cloud"><Icon name="camera" /></span>

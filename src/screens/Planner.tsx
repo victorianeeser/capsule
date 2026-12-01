@@ -587,9 +587,12 @@ export function AddClothes() {
 /* ---------------- Outfit details ---------------- */
 const OCCASIONS = ['Work day', 'Off day', ...ACTIVITIES]
 export function OutfitDetails() {
-  const { state, plan, setDraft, weatherFor, removeFavorite } = useStore()
+  const { state, plan, setDraft, weatherFor, removeFavorite, saveFavorite } = useStore()
   const nav = useNavigate()
   const { draft } = useDraft()
+  // Built from Closet → Outfits: it's a reusable outfit first; planning it for a day is optional.
+  const forOutfits = !!draft.forOutfits && !draft.editingId
+  const [alsoPlan, setAlsoPlan] = useState(false)
   const [date, setDate] = useState(draft.date)
   const base = draft.occasion?.startsWith('Work day') ? 'Work day' : draft.occasion?.split(' · ')[0] ?? 'Work day'
   const [occ, setOcc] = useState(OCCASIONS.includes(base) ? base : 'Off day')
@@ -597,30 +600,43 @@ export function OutfitDetails() {
   const existing = draft.editingId ? state.planned.find((p) => p.id === draft.editingId) : undefined
   const [fav, setFav] = useState(!!draft.favoriteId || (existing ? !!state.outfits.find((o) => o.id === existing.outfitId)?.isFavorite : false))
   const w = weatherFor(date)
+  const planned = !forOutfits || alsoPlan
   const save = () => {
     const occasion = occ === 'Work day' ? `Work day · ${state.profile.workHours}` : occ
     if (draft.favoriteId) removeFavorite(draft.favoriteId) // the hearted copy is replaced by this saved outfit
-    plan({ date, itemIds: draft.itemIds, layout: draft.layout, occasion, note, reason: draft.reason, suggested: draft.suggested, editingId: date === draft.date ? draft.editingId : undefined, favorite: fav })
+    if (planned) plan({ date, itemIds: draft.itemIds, layout: draft.layout, occasion, note, reason: draft.reason, suggested: draft.suggested, editingId: date === draft.date ? draft.editingId : undefined, favorite: forOutfits || fav })
+    else saveFavorite(draft.itemIds, draft.layout)
     setDraft(undefined)
-    toast(draft.editingId && date === draft.date ? 'Changes saved' : 'Outfit saved')
-    nav(`/planner?date=${date}`, { replace: true })
+    toast(forOutfits ? (alsoPlan ? 'Saved to Outfits · planned' : 'Saved to Outfits') : draft.editingId && date === draft.date ? 'Changes saved' : 'Outfit saved')
+    nav(planned ? `/planner?date=${date}` : '/closet?view=outfits', { replace: true })
   }
+  const row = 'flex items-center gap-3.5 border-b border-border py-3.5'
   return (
     <Screen>
       <div className="flex items-center"><div className="w-20"><CircleButton /></div><h1 className="display flex-1 text-center text-[24px]">{draft.editingId ? 'Edit outfit' : 'New outfit'}</h1><div className="w-20" /></div>
       <div className="flex justify-center pt-3.5"><div className="relative h-[280px] w-[210px] overflow-hidden rounded-[18px] bg-tile"><Collage itemIds={draft.itemIds} layout={draft.layout} width={210} height={268} top={12} /></div></div>
-      <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note…" className="mt-3.5 bg-transparent text-[16px] outline-none placeholder:text-text/45" />
+      {planned && <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note…" className="mt-3.5 bg-transparent text-[16px] outline-none placeholder:text-text/45" />}
       <div className="mt-2">
-        <label className="flex items-center gap-3.5 border-b border-border py-3.5"><Icon name="calendar" size={24} /><span className="flex-1 text-[16px] font-medium">Date</span>
-          <input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} className="bg-transparent text-right text-[15px] font-semibold outline-none" /></label>
-        <div className="flex flex-col gap-2 border-b border-border py-3.5"><span className="flex items-center gap-3.5 text-[16px] font-medium"><Icon name="brief" size={24} />Occasion</span>
-          <div className="no-scrollbar flex gap-2 overflow-x-auto">{OCCASIONS.map((o) => <Chip key={o} small label={o} selected={occ === o} onClick={() => setOcc(o)} />)}</div></div>
-        <div className="flex items-center gap-3.5 border-b border-border py-3.5"><Icon name="rain" size={24} /><span className="flex-1 text-[16px] font-medium">Weather</span><span className="text-[15px] font-semibold">{w ? `${deg(w.high, state.profile.unit)} / ${deg(w.low, state.profile.unit)}${isRainy(w) ? ' · rain' : ''}` : '—'}</span></div>
-        <div className="flex items-center gap-3.5 border-b border-border py-3.5"><Icon name="heart" size={24} /><span className="flex-1 text-[16px] font-medium">Save to favorites</span><Toggle initial={fav} onChange={setFav} /></div>
+        {forOutfits ? (
+          <>
+            <div className={row}><Icon name="heart" size={24} /><div className="flex-1"><p className="text-[16px] font-medium">Saves to Outfits</p><p className="text-[13px] text-text-muted">Closet → Outfits, ready to reuse anytime</p></div><Icon name="check" size={22} /></div>
+            <div className={row}><Icon name="calendar" size={24} /><span className="flex-1 text-[16px] font-medium">Also plan it for a day</span><Toggle initial={alsoPlan} onChange={setAlsoPlan} /></div>
+          </>
+        ) : null}
+        {planned && (
+          <>
+            <label className={row}><Icon name="calendar" size={24} /><span className="flex-1 text-[16px] font-medium">Date</span>
+              <input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} className="bg-transparent text-right text-[15px] font-semibold outline-none" /></label>
+            <div className="flex flex-col gap-2 border-b border-border py-3.5"><span className="flex items-center gap-3.5 text-[16px] font-medium"><Icon name="brief" size={24} />Occasion</span>
+              <div className="no-scrollbar flex gap-2 overflow-x-auto">{OCCASIONS.map((o) => <Chip key={o} small label={o} selected={occ === o} onClick={() => setOcc(o)} />)}</div></div>
+            <div className={row}><Icon name="rain" size={24} /><span className="flex-1 text-[16px] font-medium">Weather</span><span className="text-[15px] font-semibold">{w ? `${deg(w.high, state.profile.unit)} / ${deg(w.low, state.profile.unit)}${isRainy(w) ? ' · rain' : ''}` : '—'}</span></div>
+          </>
+        )}
+        {!forOutfits && <div className={row}><Icon name="heart" size={24} /><div className="flex-1"><p className="text-[16px] font-medium">Save to Outfits</p><p className="text-[13px] text-text-muted">Also keep it in Closet → Outfits to reuse</p></div><Toggle initial={fav} onChange={setFav} /></div>}
         <div className="flex items-center gap-3.5 py-3.5"><Icon name="lock" size={24} /><div className="flex-1"><p className="text-[16px] font-medium">Private to you</p><p className="text-[13px] text-text-muted">Saved on this device only</p></div></div>
       </div>
       <div className="flex-1" />
-      <Button onClick={save}>{draft.editingId ? 'Save changes' : 'Save outfit'}</Button>
+      <Button onClick={save}>{draft.editingId ? 'Save changes' : forOutfits && !alsoPlan ? 'Save to Outfits' : 'Save outfit'}</Button>
     </Screen>
   )
 }

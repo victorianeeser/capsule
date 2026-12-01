@@ -69,7 +69,7 @@ export interface Profile {
 }
 
 /** In-progress outfit while moving through Add outfit → Canvas → Details. */
-export interface Draft { date: string; itemIds: string[]; layout?: Placed[]; occasion?: string; note?: string; editingId?: string; reason?: string; suggested?: boolean; favoriteId?: string }
+export interface Draft { date: string; itemIds: string[]; layout?: Placed[]; occasion?: string; note?: string; editingId?: string; reason?: string; suggested?: boolean; favoriteId?: string; forOutfits?: boolean /* started from Closet → Outfits: save as a reusable outfit, no date needed */ }
 
 export interface State {
   version: 1
