@@ -49,17 +49,17 @@ const CLOTHES: Record<number, Slot[]> = {
   1: [[20, 20, 180]],                                                   // dress
   2: [[20, 30, 150], [175, 90, 160]],                                   // top · bottom
   3: [[10, 30, 140], [155, 20, 130], [160, 140, 140]],                  // outer · top · bottom
-  4: [[10, 30, 130], [150, 10, 110], [155, 115, 140], [270, 20, 60]],   // outer · sweater/top · bottom · accessory
+  4: [[10, 30, 130], [150, 10, 110], [155, 115, 140], [270, 20, 60]],   // outer · sweater/top · bottom · extra
 }
 /** Where the shoe pair sits for each number of clothing pieces (second shoe = flipped copy just below). */
 const SHOES: Record<number, Slot> = { 0: [60, 40, 140], 1: [205, 140, 100], 2: [40, 190, 100], 3: [25, 180, 95], 4: [25, 170, 95] }
-const ORDER = ['outerwear', 'sweater', 'top', 'dress', 'lounge', 'bottom', 'accessory']
+const ORDER = ['outerwear', 'sweater', 'top', 'dress', 'bottom']
 export function autoLayout(items: Item[]): Placed[] {
   const shoes = items.filter((i) => i.category === 'shoes')
   const clothes = items.filter((i) => i.category !== 'shoes').sort((a, b) => ORDER.indexOf(a.category) - ORDER.indexOf(b.category)).slice(0, 5)
   const slots = CLOTHES[Math.min(clothes.length, 4)]
   const out: Placed[] = clothes.map((it, i) => {
-    const [x, y, s] = slots[i] ?? [200 + (i - 4) * 30, 10, 60] // a fifth piece (second accessory) tucks in top-right
+    const [x, y, s] = slots[i] ?? [200 + (i - 4) * 30, 10, 60] // a fifth piece tucks in top-right
     return { itemId: it.id, key: `${it.id}-a`, x, y, s }
   })
   shoes.slice(0, 1).forEach((it) => {
@@ -159,7 +159,7 @@ export function PhotoPicker({ onFiles, multiple = true, camera = false, children
 export function Empty({ icon = 'hanger', title, body, action }: { icon?: string; title: string; body: string; action?: ReactNode }) {
   return (
     <div className="flex flex-col items-center gap-2 rounded-lg bg-surface px-6 py-8 text-center">
-      <span className="flex h-12 w-12 items-center justify-center rounded-full bg-soft"><Icon name={icon} /></span>
+      <span className="flex h-12 w-12 items-center justify-center rounded-full bg-brown-soft text-brown"><Icon name={icon} /></span>
       <p className="text-[16px] font-semibold">{title}</p>
       <p className="text-[13px] leading-[1.4] text-text/65">{body}</p>
       {action && <div className="mt-2 w-full">{action}</div>}

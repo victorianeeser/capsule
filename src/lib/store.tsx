@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { migrateItem, type Activity, type Category, type DayType, type Draft, type Gap, type Item, type Outfit, type PlannedOutfit, type Profile, type State, type Wish } from './types'
 import { eraseAll, invalidateImage, loadImage, loadState, saveImage, saveState, deleteImage } from './db'
 import { cutOut, hasTransparency, prepareCutout, shrink } from './images'
+import { toast } from './toast'
 import { getForecast, type DayWeather, type Forecast } from './weather'
 import { addDays, dayName, today } from './dates'
 import { occasionLabel as occasionLabelFor, suggest, type Suggestion } from './suggest'
@@ -75,22 +76,10 @@ function useStoreValue() {
   const weatherFor = useCallback((date: string): DayWeather | undefined => forecast?.days.find((d) => d.date === date), [forecast])
 
   /* ---------------- items & photos ---------------- */
-  const addPhotos = useCallback(async (files: File[] | Blob[], overrides: Partial<Item> = {}): Promise<string[]> => {
-    const created: Item[] = []
-    const toCut: Item[] = []
-    for (const f of files) {
-      const imageId = uid()
-      // Your own cut-outs (transparent PNG/WebP/AVIF) skip background removal — just crop and save.
-      const alreadyCut = await hasTransparency(f).catch(() => false)
-      await saveImage(imageId, alreadyCut ? await prepareCutout(f) : await shrink(f))
-      const sourceName = 'name' in f ? (f as File).name : undefined
-      const item: Item = { id: uid(), name: 'New piece', category: 'top', colors: [], warmth: 'mid', dressLevels: ['casual'], context: 'both', delicate: false, status: 'active', tagged: false, imageId, processing: !alreadyCut, createdAt: new Date().toISOString(), sourceName, ...fromFilename(sourceName), ...overrides }
-      created.push(item)
-      if (!alreadyCut) toCut.push(item)
-    }
-    update((s) => ({ ...s, items: [...created, ...s.items] }))
-    if (toCut.length) setQueue((q) => ({ ...q, total: q.total + toCut.length }))
-    // Cut backgrounds one at a time so the phone stays responsive.
+  /** Remove backgrounds one at a time (keeps the phone responsive). Failures keep the original photo. */
+  const cutQueue = useCallback((toCut: Item[]) => {
+    if (!toCut.length) return
+    setQueue((q) => ({ ...q, total: q.total + toCut.length }))
     ;(async () => {
       for (const it of toCut) {
         if (!stateRef.current.items.some((i) => i.id === it.id)) { setQueue((q) => ({ ...q, done: q.done + 1 })); continue } // removed before it was processed
@@ -106,12 +95,60 @@ function useStoreValue() {
         } catch (e) {
           console.warn('Background removal failed; keeping the original photo.', e)
           setQueue((q) => ({ ...q, done: q.done + 1, failed: q.failed + 1 }))
+          toast('Couldn’t remove the background — try “Remove background” on the piece')
         }
         update((s) => ({ ...s, items: s.items.map((i) => (i.id === it.id ? { ...i, processing: false, swatch: undefined } : i)) }))
       }
     })()
-    return created.map((c) => c.id)
   }, [update])
+
+  // Cut-outs interrupted last time (app closed or reloaded mid-way) start again on open.
+  const resumed = useRef(false)
+  useEffect(() => {
+    if (!ready || resumed.current) return
+    resumed.current = true
+    const stuck = stateRef.current.items.filter((i) => i.processing && i.imageId)
+    if (stuck.length) cutQueue(stuck)
+  }, [ready, cutQueue])
+
+  /** Redo background removal on a piece already in the closet (e.g. a photo that kept its background). */
+  const recutItem = useCallback((id: string) => {
+    const it = stateRef.current.items.find((i) => i.id === id)
+    if (!it?.imageId || it.processing) return
+    update((s) => ({ ...s, items: s.items.map((i) => (i.id === id ? { ...i, processing: true } : i)) }))
+    cutQueue([it])
+  }, [update, cutQueue])
+
+  /** Swap a piece's photo for a new one (keeps its tags and wear history); the new photo gets its background removed too. */
+  const replacePhoto = useCallback(async (id: string, file: File) => {
+    const it = stateRef.current.items.find((i) => i.id === id)
+    if (!it) return
+    const imageId = uid()
+    const alreadyCut = await hasTransparency(file).catch(() => false)
+    await saveImage(imageId, alreadyCut ? await prepareCutout(file) : await shrink(file))
+    if (it.imageId) { deleteImage(it.imageId); invalidateImage(it.imageId) }
+    const next: Item = { ...it, imageId, processing: !alreadyCut, swatch: undefined, demoKind: undefined, sourceName: file.name || it.sourceName }
+    update((s) => ({ ...s, items: s.items.map((i) => (i.id === id ? next : i)) }))
+    if (!alreadyCut) cutQueue([next])
+  }, [update, cutQueue])
+
+  const addPhotos = useCallback(async (files: File[] | Blob[], overrides: Partial<Item> = {}): Promise<string[]> => {
+    const created: Item[] = []
+    const toCut: Item[] = []
+    for (const f of files) {
+      const imageId = uid()
+      // Your own cut-outs (transparent PNG/WebP/AVIF) skip background removal — just crop and save.
+      const alreadyCut = await hasTransparency(f).catch(() => false)
+      await saveImage(imageId, alreadyCut ? await prepareCutout(f) : await shrink(f))
+      const sourceName = 'name' in f ? (f as File).name : undefined
+      const item: Item = { id: uid(), name: 'New piece', category: 'top', colors: [], warmth: 'mid', dressLevels: ['casual'], context: 'both', delicate: false, status: 'active', tagged: false, imageId, processing: !alreadyCut, createdAt: new Date().toISOString(), sourceName, ...fromFilename(sourceName), ...overrides }
+      created.push(item)
+      if (!alreadyCut) toCut.push(item)
+    }
+    update((s) => ({ ...s, items: [...created, ...s.items] }))
+    cutQueue(toCut)
+    return created.map((c) => c.id)
+  }, [update, cutQueue])
 
   const saveItem = useCallback((item: Item) => update((s) => ({ ...s, items: s.items.map((i) => (i.id === item.id ? item : i)) })), [update])
   const deleteItem = useCallback((id: string) => {
@@ -188,6 +225,8 @@ function useStoreValue() {
     return outfitId
   }, [update])
   /** Save an outfit straight to Favorites (from the Canvas) without planning it. */
+  /** Change a saved outfit's pieces and arrangement (Closet → Outfits → Edit). */
+  const updateOutfit = useCallback((id: string, itemIds: string[], layout?: Outfit['layout']) => update((s) => ({ ...s, outfits: s.outfits.map((o) => (o.id === id ? { ...o, itemIds, layout } : o)) })), [update])
   const saveFavorite = useCallback((itemIds: string[], layout?: Outfit['layout']) => {
     const id = uid()
     update((s) => ({ ...s, outfits: [...s.outfits, { id, itemIds, layout, isFavorite: true, createdAt: new Date().toISOString() }] }))
@@ -219,7 +258,7 @@ function useStoreValue() {
 
   return {
     state, ready, forecast, queue, weatherFor, update,
-    addPhotos, saveItem, deleteItem, suggestFor, plan, unplan, setNote, setDay, toggleWore, setDraft, toggleSkip, removeFavorite, saveFavorite, saveOutfitPhoto, setItemSwatch, setPalette,
+    addPhotos, recutItem, replacePhoto, saveItem, deleteItem, suggestFor, plan, unplan, setNote, setDay, toggleWore, setDraft, toggleSkip, removeFavorite, saveFavorite, updateOutfit, saveOutfitPhoto, setItemSwatch, setPalette,
     addGap, toggleGap, removeGap, addWish, removeWish, setProfile, resetAll, loadDemo,
     today: today(), tomorrow: addDays(today(), 1),
   }
@@ -233,10 +272,10 @@ function demoItems(): Item[] {
     mk('Cream knit sweater', 'sweater', 'Cream', 'warm', 'work', 'both', 'knit'),
     mk('Black tee', 'top', 'Black', 'light', 'casual', 'both', 'top'),
     mk('Oat cardigan', 'sweater', 'Cream', 'mid', 'work', 'work', 'knit'),
-    mk('Gray lounge set', 'lounge', 'Gray', 'mid', 'casual', 'weekend', 'jeans'),
+    mk('Gray sweatpants', 'bottom', 'Gray', 'mid', 'casual', 'weekend', 'jeans'),
     mk('Striped tee', 'top', 'Pattern', 'light', 'casual', 'weekend', 'top'),
     mk('Wide-leg trousers', 'bottom', 'Gray', 'mid', 'work', 'work', 'bottom'),
-    mk('Dark jeans', 'bottom', 'Denim', 'mid', 'casual', 'both', 'jeans'),
+    mk('Dark jeans', 'bottom', 'Blue', 'mid', 'casual', 'both', 'jeans'),
     mk('Black jeans', 'bottom', 'Black', 'mid', 'casual', 'weekend', 'jeans'),
     mk('Slip dress', 'dress', 'Brown', 'light', 'going-out', 'weekend', 'dress'),
     mk('Tan trench coat', 'outerwear', 'Tan', 'mid', 'work', 'both', 'outerwear'),

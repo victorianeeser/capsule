@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { useEnterClass } from './lib/motion'
 
@@ -24,6 +24,9 @@ const ICONS: Record<string, string> = {
   rain: 'M7 15a4 4 0 0 1 .5-8 5.5 5.5 0 0 1 10.5 1.5A3.5 3.5 0 0 1 17 15z M9 18l-1 2 M13 18l-1 2 M17 18l-1 2',
   heart: 'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z',
   lock: 'M6 11h12v9H6z M9 11V8a3 3 0 0 1 6 0v3',
+  shirt: 'M8.5 4L4.5 6 2.5 10l3 1.5L7 10v10h10V10l1.5 1.5 3-1.5-2-4-4-2c-.5 1.4-1.9 2.3-3.5 2.3S9 5.4 8.5 4z',
+  outfit: 'M9.5 2.5L6.5 3.8 5 6.6l2.2 1L8 6.8V11h8V6.8l.8.8L19 6.6l-1.5-2.8-3-1.3c-.4.9-1.4 1.5-2.5 1.5s-2.1-.6-2.5-1.5z M8 13h8l.6 8.5h-3.1L12 16.2l-1.5 5.3H7.4z',
+  chart: 'M4 20h16 M7 16.5v-5 M12 16.5v-10 M17 16.5v-7',
 }
 
 export function Icon({ name, size = 22, className = '', strokeWidth = 1.6 }: { name: keyof typeof ICONS | string; size?: number; className?: string; strokeWidth?: number }) {
@@ -55,19 +58,16 @@ export function Garment({ kind, size = 64, className = '', style }: { kind: Garm
 }
 
 /* ---------------- Shell ---------------- */
-export function StatusBar({ dark = false }: { dark?: boolean }) {
-  return (
-    <div className={`demo-only h-[47px] shrink-0 items-center justify-between px-7 text-[16px] font-semibold ${dark ? 'text-on-ink' : 'text-text'}`}>
-      <span>9:41</span>
-      <span className={`inline-block h-3 w-[26px] rounded-[3px] border ${dark ? 'border-on-ink' : 'border-text'}`} />
-    </div>
-  )
+/** Desktop demo only: a little room at the top of the phone frame so content clears the rounded corners. */
+export function StatusBar(_: { dark?: boolean }) {
+  return <div className="demo-only h-7 shrink-0" />
 }
 
 const TABS = [
-  { key: 'home', label: 'Home', icon: 'home', to: '/home', match: ['/home', '/shop', '/settings', '/favorites', '/stats'] },
+  { key: 'home', label: 'Home', icon: 'home', to: '/home', match: ['/home', '/settings', '/favorites', '/colors'] },
   { key: 'planner', label: 'Planner', icon: 'calendar', to: '/planner', match: ['/planner'] },
   { key: 'closet', label: 'Closet', icon: 'hanger', to: '/closet', match: ['/closet'] },
+  { key: 'stats', label: 'Stats', icon: 'chart', to: '/stats', match: ['/stats', '/shop'] },
 ]
 export function TabBar() {
   const { pathname } = useLocation()
@@ -142,13 +142,13 @@ export function Button({ children, to, onClick, variant = 'primary', full = true
   const nav = useNavigate()
   const styles = {
     primary: 'bg-primary text-cloud',
-    secondary: 'border-[1.5px] border-primary text-text',
+    secondary: 'border-[1.2px] border-primary text-text',
     text: 'text-text',
   }[variant]
   return (
     <button
       onClick={() => (onClick ? onClick() : to === 'back' ? nav(-1) : to && nav(to))}
-      className={`press ${full ? 'w-full' : ''} rounded-md px-5 py-[15px] text-[16px] font-semibold ${styles} ${className}`}
+      className={`press ${full ? 'w-full' : ''} rounded-full px-5 py-[11px] text-[15px] font-semibold ${styles} ${className}`}
     >
       {children}
     </button>
@@ -211,7 +211,7 @@ export function BackBar({ label = 'Back', right, onRight }: { label?: string; ri
         {label}
       </button>
       {right && (
-        <button onClick={onRight} className="text-[15px] font-medium text-text/70">
+        <button onClick={onRight} className="text-[15px] font-medium text-brown">
           {right}
         </button>
       )}
@@ -222,7 +222,7 @@ export function BackBar({ label = 'Back', right, onRight }: { label?: string; ri
 export function SearchField({ placeholder, value, to }: { placeholder: string; value?: string; to?: string }) {
   const nav = useNavigate()
   return (
-    <label className="flex items-center gap-2.5 rounded-md border border-border bg-bg px-3.5 py-3" onClick={() => to && nav(to)}>
+    <label className="flex items-center gap-2 rounded-full border border-border bg-bg px-4 py-2.5" onClick={() => to && nav(to)}>
       <Icon name="search" size={20} />
       <input
         className="w-full bg-transparent text-[15px] outline-none placeholder:text-text/50"
@@ -302,6 +302,42 @@ export function ProgressBar({ value }: { value: number }) {
   return (
     <div className="h-1 w-full rounded-full bg-text/12">
       <div className="h-1 rounded-full bg-primary" style={{ width: `${value * 100}%` }} />
+    </div>
+  )
+}
+
+/** A scrolling box with its own always-visible scroll bar (iPhone hides the real one until you scroll),
+ *  so it's clear there's more below. The bar only shows when the content is taller than the box. */
+export function ScrollPanel({ children, className = '', innerClassName = '' }: { children: ReactNode; className?: string; innerClassName?: string }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [bar, setBar] = useState<{ top: number; size: number } | null>(null)
+  const measure = () => {
+    const el = ref.current
+    if (!el) return
+    const { scrollTop, scrollHeight, clientHeight } = el
+    if (scrollHeight <= clientHeight + 2) { setBar(null); return }
+    const size = Math.max(0.12, clientHeight / scrollHeight)
+    setBar({ size, top: (scrollTop / (scrollHeight - clientHeight)) * (1 - size) })
+  }
+  useEffect(() => {
+    measure()
+    const el = ref.current
+    if (!el) return
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    if (el.firstElementChild) ro.observe(el.firstElementChild)
+    return () => ro.disconnect()
+  }, [])
+  return (
+    <div className={`${/\b(absolute|fixed)\b/.test(className) ? '' : 'relative'} flex min-h-0 flex-col ${className}`}>
+      <div ref={ref} onScroll={measure} className="no-scrollbar min-h-0 flex-1 overflow-y-auto">
+        <div className={innerClassName}>{children}</div>
+      </div>
+      {bar && (
+        <div className="pointer-events-none absolute top-3 right-1.5 bottom-3 w-[3px] rounded-full bg-border/60" aria-hidden>
+          <div className="absolute right-0 left-0 rounded-full bg-text/45" style={{ top: `${bar.top * 100}%`, height: `${bar.size * 100}%` }} />
+        </div>
+      )}
     </div>
   )
 }

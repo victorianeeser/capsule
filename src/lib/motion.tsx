@@ -3,7 +3,7 @@ import { useLocation, useNavigationType } from 'react-router'
 
 /**
  * How the next screen should arrive — the usual phone-app pattern:
- * - push:  going deeper (Home → Shop, Closet → item) slides in from the right
+ * - push:  going deeper (Stats → Gaps, Closet → item) slides in from the right
  * - back:  returning slides in from the left
  * - fade:  switching tabs or views (Day ↔ Month, morning ↔ evening) cross-fades
  * - sheet: bottom sheets (Add clothes) rise from the bottom
@@ -11,11 +11,11 @@ import { useLocation, useNavigationType } from 'react-router'
 export type Enter = 'push' | 'back' | 'fade' | 'sheet' | 'none'
 
 /** Top-level views: moving between any two of these is a tab/view switch, not a step deeper. */
-const ROOTS = ['/home', '/home/evening', '/planner', '/planner/month', '/closet']
+const ROOTS = ['/home', '/home/evening', '/planner', '/planner/month', '/closet', '/stats']
 /** Screens shown as bottom sheets — leaving one just fades the screen underneath back in. */
 const SHEETS = ['/planner/add-clothes']
 
-const tabOf = (p: string) => (p.startsWith('/planner') ? 'planner' : p.startsWith('/closet') ? 'closet' : /^\/(home|shop|settings|favorites)/.test(p) ? 'home' : 'other')
+const tabOf = (p: string) => (p.startsWith('/planner') ? 'planner' : p.startsWith('/closet') ? 'closet' : /^\/(stats|shop)/.test(p) ? 'stats' : /^\/(home|settings|favorites|colors)/.test(p) ? 'home' : 'other')
 const depth = (p: string) => p.split('/').filter(Boolean).length
 
 function enterFor(from: string, to: string, type: string): Enter {

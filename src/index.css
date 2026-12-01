@@ -16,23 +16,24 @@
   --color-primary: #3E372E;      /* Espresso */
   --color-primary-2: #524A3F;    /* raised controls on dark */
   --color-accent: #A5A099;       /* Stone */
+  --color-brown: #7A5A41;        /* warm brown — small labels, links, icons (hierarchy without shouting) */
+  --color-brown-soft: #EFE5DA;   /* brown tint behind icons and small badges */
   --color-weather: #D9A441;
   /* Always-dark surfaces (the outfit canvas frame) — the same in light and dark mode. */
   --color-board: #FFFFFF;        /* the outfit canvas */
   --color-ink: #3E372E;
   --color-ink-2: #524A3F;
   --color-on-ink: #EEEBE7;
+  --color-latte: #E6DCD0;        /* light brown — Stats wear cards (lighter than mocha) */
+  --color-mocha: #A48B74;        /* in-between brown — Stats “What you own” tiles (same in light and dark mode) */
+  --color-slate: #6E6862;        /* warm dark grey — Wore it once logged (same in light and dark mode) */
   /* Desktop demo: the stage around the phone. */
   --color-stage: #E8E4DE;
   --color-bezel: #26221D;
 
   --font-display: "SFT Schrifted Serif TRIAL D", "SFT Schrifted Serif", "Instrument Serif", Georgia, serif;
-  --font-body: "DM Mono", ui-monospace, "SF Mono", Menlo, monospace;
-  --tracking-body: -0.01em;      /* DM Mono is wide — letters pulled in just slightly */
-  /* DM Mono comes in 300/400/500 only — map "semibold" and "bold" to its heaviest real weight
-     so the browser never fakes a bolder one. */
-  --font-weight-semibold: 500;
-  --font-weight-bold: 500;
+  --font-body: "Inter", system-ui, -apple-system, sans-serif;
+  --tracking-body: 0;
   --font-script: "Imperial Script", cursive;
 
   --radius-sm: 8px;
@@ -51,14 +52,16 @@
   --color-surface: #262320;
   --color-cloud: #312D29;
   --color-soft: #3A3530;
-  --color-tile: #A39A8F;          /* mid-light: dark pieces still show, without glaring on dark */
+  --color-tile: #AC9A86;          /* warm mid-light tan: dark pieces still show, without glaring on dark */
   --color-border: #3F3A34;
   --color-text: #EEEBE7;
   --color-text-muted: #A69E94;
   --color-primary: #EEEBE7;       /* light buttons with dark text (text-cloud) */
   --color-primary-2: #D6D0C8;
   --color-accent: #7C766F;
-  --color-board: #A39A8F;
+  --color-brown: #C9A887;
+  --color-brown-soft: #3A2F26;
+  --color-board: #AC9A86;
   --color-ink: #2A2724;
   --color-ink-2: #3A3530;
 }
@@ -74,11 +77,65 @@
     -webkit-font-smoothing: antialiased;
   }
   button { cursor: pointer; }
+  button:focus { outline: none; }
+  button:focus-visible, a:focus-visible { outline: 2px solid var(--color-text-muted); outline-offset: 2px; }
 }
 
 /* Serif-italic headings (Schrifted Light Italic when installed, Instrument Serif otherwise) */
 .display { font-family: var(--font-display); font-style: italic; font-weight: 300; letter-spacing: -0.01em; line-height: 1.08; }
-.eyebrow { font-size: 12px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--color-text-muted); }
+.eyebrow { font-size: 12px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--color-brown); }
+
+/* A light brown card (Stats → Most worn / Least worn / Not worn). Dark text, same in light and dark mode. */
+.on-latte {
+  background: var(--color-latte);
+  --color-text: #3E372E;
+  --color-text-muted: #5E554B;
+  --color-primary: #3E372E;
+  --color-border: #CDBFAF;
+  color: var(--color-text);
+}
+
+/* A dark brown card (Home's outfit card). Flips the tokens inside it, so text, chips and buttons
+   turn light-on-dark without per-element changes. Clothing tiles keep their light backdrop. */
+.on-ink {
+  background: var(--color-ink);
+  --color-text: var(--color-on-ink);
+  --color-text-muted: #B3AA9F;
+  --color-primary: var(--color-on-ink);
+  --color-cloud: var(--color-ink);
+  --color-soft: var(--color-ink-2);
+  --color-border: #6A6157;
+  --color-brown: #CDB094;
+  --color-surface: var(--color-ink-2);
+  color: var(--color-text);
+}
+
+/* .light-in-dark: unchanged in light mode, a light card in dark mode (Planner outfit cards).
+   Dark mode flips the hierarchy: the "dark" cards go light and the light-brown cards go dark,
+   so the important card still stands out against the dark page. */
+:root[data-theme="dark"] .on-ink,
+:root[data-theme="dark"] .light-in-dark {
+  background: var(--color-latte);
+  --color-bg: #F6F1EB;
+  --color-brown-soft: #F3ECE3;
+  --color-text: #3E372E;
+  --color-text-muted: #6B6157;
+  --color-primary: #3E372E;
+  --color-cloud: #EEEBE7;
+  --color-soft: #CDBFAF;
+  --color-border: #BBA894;
+  --color-brown: #7A5A41;
+  --color-surface: #D6C8B9;
+  color: var(--color-text);
+}
+:root[data-theme="dark"] .on-latte {
+  background: #2E2A26;
+  --color-text: #EEEBE7;
+  --color-text-muted: #A69E94;
+  --color-primary: #EEEBE7;
+  --color-border: #48423B;
+  color: var(--color-text);
+}
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }
 

@@ -14,8 +14,9 @@ export async function shrink(file: Blob, max = MAX): Promise<Blob> {
 }
 
 /**
- * Already cut out? True when a meaningful share of the picture is transparent
- * (your own transparent PNGs, or WebP/AVIF with an alpha channel). JPEGs never are.
+ * Already cut out? Only when the photo's *edges* are mostly see-through — that's what a real
+ * cut-out looks like. A product photo with a solid background (even a WebP/PNG that has a few
+ * transparent pixels somewhere) still gets its background removed. JPEGs never count.
  */
 export async function hasTransparency(blob: Blob): Promise<boolean> {
   if (/jpe?g/i.test(blob.type)) return false
@@ -26,9 +27,13 @@ export async function hasTransparency(blob: Blob): Promise<boolean> {
   ctx.drawImage(bmp, 0, 0)
   bmp.close()
   const { data } = ctx.getImageData(0, 0, N, N)
-  let clear = 0
-  for (let i = 3; i < data.length; i += 4) if (data[i] < 240) clear++
-  return clear / (N * N) > 0.03
+  let edge = 0, clearEdge = 0
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    if (x > 1 && x < N - 2 && y > 1 && y < N - 2) continue // only the 2-pixel border ring
+    edge++
+    if (data[(y * N + x) * 4 + 3] < 240) clearEdge++
+  }
+  return clearEdge / edge > 0.6
 }
 
 /** For photos you cut out yourself: just shrink and crop to the piece — edges are left untouched. */

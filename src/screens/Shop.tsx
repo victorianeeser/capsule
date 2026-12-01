@@ -1,28 +1,160 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { BackBar, Button, Card, Chip, Eyebrow, Header, Heading, Icon, ListRow, Screen, Title } from '../ui'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
-import { CATEGORIES, CATEGORY_LABEL, CATEGORY_ONE, type Category, type Gap, countPieces } from '../lib/types'
+import { CATEGORIES, CATEGORY_LABEL, CATEGORY_ONE, type Category, type Gap, type Item, type State, countPieces } from '../lib/types'
 import { matches } from './Closet'
 import { wearStats } from '../lib/suggest'
-import { fmtMonthDay } from '../lib/dates'
+import { daysBetween, fmtMonthDay, relative } from '../lib/dates'
 import { Empty, ItemImage, PhotoPicker, useImage } from '../components'
 
 const ALL_CATS: Category[] = CATEGORIES
 
+/* ---------------- Stats tab: how you wear your closet + shopping ---------------- */
+/** How much of the closet gets worn: % worn in the last 30 days, most/least worn, and pieces idle for 60+ days. */
+function usageStats(state: State, today: string) {
+  const stats = wearStats(state)
+  const active = state.items.filter((i) => i.status === 'active' && i.tagged)
+  const recent = new Set(state.wear.filter((w) => w.wornOn <= today && daysBetween(w.wornOn, today) <= 30).map((w) => w.itemId))
+  const pct = active.length ? Math.round((active.filter((i) => recent.has(i.id)).length / active.length) * 100) : 0
+  const times = (i: Item) => stats.get(i.id)?.times ?? 0
+  const most = active.filter((i) => times(i) > 0).sort((a, b) => times(b) - times(a)).slice(0, 3)
+  const least = [...active].sort((a, b) => times(a) - times(b) || a.createdAt.localeCompare(b.createdAt)).slice(0, 3)
+  // Idle = not worn for 60+ days (or, if never worn, added 60+ days ago — brand-new pieces don't count).
+  const idle = active
+    .map((i) => ({ i, since: stats.get(i.id)?.last ?? i.createdAt.slice(0, 10) }))
+    .filter(({ since }) => daysBetween(since, today) >= 60)
+    .sort((a, b) => a.since.localeCompare(b.since))
+  return { active, stats, pct, most, least, idle }
+}
+
+/** One card in the Stats wear row (Most worn / Least worn / Not worn in 60 days) — up to 3 pieces. */
+function WearCard({ title, count, empty, children }: { title: string; count?: number; empty?: string; children: ReactNode[] }) {
+  const more = (count ?? children.length) - children.length
+  return (
+    <Card className="on-latte flex w-[78%] shrink-0 snap-start flex-col">
+      <div className="flex items-baseline justify-between gap-2"><Heading size={16}>{title}</Heading>{count != null && count > 0 && <span className="text-[12px] text-text-muted">{count}</span>}</div>
+      {children.length ? <div className="pt-1">{children}</div> : <p className="pt-2 text-[13px] leading-[1.4] text-text-muted">{empty}</p>}
+      {more > 0 && <p className="pt-1 text-[12px] text-text-muted">+ {more} more</p>}
+    </Card>
+  )
+}
+
+/** Stats tab — closet stats and shopping in one place. */
+export function Stats() {
+  const { state, today, saveItem } = useStore()
+  const u = useMemo(() => usageStats(state, today), [state, today])
+  const gaps = state.gaps.filter((g) => !g.resolved)
+  const row = (it: Item, right: ReactNode) => (
+    <div key={it.id} className="flex items-center gap-3 border-b border-border py-2.5 last:border-0">
+      <Link to={`/closet/item/${it.id}`} className="flex min-w-0 flex-1 items-center gap-3">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-tile"><ItemImage item={it} size={38} /></span>
+        <span className="min-w-0"><span className="block truncate text-[14px] font-medium">{it.name}</span>
+          <span className="block truncate text-[12px] text-text-muted">{u.stats.get(it.id)?.last ? `Last worn ${relative(u.stats.get(it.id)!.last!)}` : 'Not worn yet'}</span></span>
+      </Link>
+      {right}
+    </div>
+  )
+  return (
+    <Screen tabs>
+      <div className="flex flex-col gap-4">
+        <Header title="Stats" />
+
+        {u.active.length > 0 && (
+          <Card className="on-ink flex flex-col gap-2.5">
+            <div className="flex items-baseline justify-between"><span className="text-[32px] font-semibold leading-none">{u.pct}%</span><span className="text-[12px] text-text-muted">{countPieces(u.active)} pieces</span></div>
+            <p className="text-[13px] text-text/70">of your pieces were worn in the last 30 days</p>
+            <div className="h-1.5 rounded-full bg-soft"><div className="h-1.5 rounded-full bg-brown" style={{ width: `${u.pct}%` }} /></div>
+          </Card>
+        )}
+
+        <div className="flex flex-col gap-2">
+          <Heading size={18}>What you own</Heading>
+          <div className="grid grid-cols-3 gap-2">
+            {ALL_CATS.map((c) => (
+              <Card key={c} to={`/stats/${c}`} className="!bg-mocha px-2 py-2.5 text-white"><p className="text-[18px] font-semibold">{countPieces(u.active.filter((i) => i.category === c))}</p><p className="text-[11px] text-white/85">{CATEGORY_LABEL[c]}</p></Card>
+            ))}
+          </div>
+        </div>
+
+        {!u.active.length ? <Empty title="Add your first pieces" body="Once your closet has pieces, you’ll see what you wear most — and what you don’t." action={<Button to="/closet/add">Add pieces</Button>} /> : (
+          <div className="no-scrollbar -mx-5 flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-px-5 px-5">
+            <WearCard title="Most worn" empty="Tap “Wore it” on Home and your favorites show up here.">
+              {u.most.map((it) => row(it, <span className="text-[14px] font-semibold">{u.stats.get(it.id)?.times}×</span>))}
+            </WearCard>
+            <WearCard title="Least worn">
+              {u.least.map((it) => row(it, <span className="text-[14px] font-semibold">{u.stats.get(it.id)?.times ?? 0}×</span>))}
+            </WearCard>
+            <WearCard title="Not worn in 60 days" count={u.idle.length} empty="Nothing’s been sitting unworn for 60 days. Nice.">
+              {u.idle.slice(0, 3).map(({ i }) => row(i, <button onClick={() => { saveItem({ ...i, status: 'donate' }); toast('Marked to donate') }} className="press shrink-0 rounded-full border border-border px-2.5 py-1 text-[12px] font-medium">Donate?</button>))}
+            </WearCard>
+          </div>
+        )}
+
+        <Card to="/shop" className="flex flex-col gap-2">
+          <div className="flex items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brown-soft text-brown"><Icon name="bag" size={20} /></span>
+            <div className="min-w-0 flex-1"><Heading size={16}>Going shopping?</Heading><p className="text-[13px] text-text/65">Check what you own and what you need.</p></div>
+            <Icon name="chev" size={20} />
+          </div>
+          <div className="no-scrollbar flex gap-2 overflow-x-auto">
+            {[gaps.length ? `${gaps.length} ${gaps.length === 1 ? 'gap' : 'gaps'} · ${gaps.slice(0, 2).map((g) => g.label.toLowerCase()).join(', ')}` : 'No gaps', `${state.wishlist.length} on wishlist`].map((t) => (
+              <span key={t} className="shrink-0 whitespace-nowrap rounded-full bg-cloud px-3 py-1.5 text-[12px] font-medium">{t}</span>
+            ))}
+          </div>
+        </Card>
+      </div>
+    </Screen>
+  )
+}
+
+/** One category from "What you own" on Stats — every piece in it, with how often each is worn. */
+export function StatsCategory() {
+  const { state } = useStore()
+  const { cat } = useParams()
+  const c = (ALL_CATS as string[]).includes(cat ?? '') ? (cat as Category) : 'top'
+  const stats = useMemo(() => wearStats(state), [state])
+  const items = state.items
+    .filter((i) => i.status === 'active' && i.tagged && i.category === c)
+    .sort((a, b) => (stats.get(b.id)?.times ?? 0) - (stats.get(a.id)?.times ?? 0) || a.name.localeCompare(b.name))
+  const n = countPieces(items)
+  return (
+    <Screen tabs>
+      <div className="flex flex-col gap-3.5">
+        <BackBar label="Stats" />
+        <div><Title>{CATEGORY_LABEL[c]}</Title><p className="text-[13px] text-text-muted">{n} {n === 1 ? 'piece' : 'pieces'} · most worn first</p></div>
+        {!items.length ? <Empty title={`No ${CATEGORY_LABEL[c].toLowerCase()} yet`} body="Add a few photos and they’ll show up here." action={<Button to="/closet/add">Add pieces</Button>} /> : (
+          <div className="grid grid-cols-3 gap-x-3 gap-y-3.5">
+            {items.map((it) => (
+              <Link key={it.id} to={`/closet/item/${it.id}`} className="flex flex-col gap-1.5">
+                <span className="relative flex aspect-square items-center justify-center rounded-md bg-tile">
+                  <ItemImage item={it} size={86} />
+                  {(it.quantity ?? 1) > 1 && <span className="absolute top-1.5 right-1.5 rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-semibold text-cloud">×{it.quantity}</span>}
+                </span>
+                <span className="text-[12px] font-medium leading-tight">{it.name}</span>
+                <span className="-mt-1 text-[11px] text-text-muted">Worn {stats.get(it.id)?.times ?? 0}×</span>
+              </Link>
+            ))}
+          </div>
+        )}
+      </div>
+    </Screen>
+  )
+}
+
+/** Shopping mode — opened from the Going shopping? card on Stats. */
 export function Shop() {
   const { state } = useStore()
   const nav = useNavigate()
-  const active = state.items.filter((i) => i.status === 'active' && i.tagged)
   const gaps = state.gaps.filter((g) => !g.resolved)
   const [q, setQ] = useState('')
   return (
     <Screen tabs>
       <div className="flex flex-col gap-3">
-        <BackBar label="Home" />
-        <Header eyebrow="In the store" title="Shop smarter" />
-        <form onSubmit={(e) => { e.preventDefault(); nav(`/shop/search?q=${encodeURIComponent(q)}`) }} className="flex items-center gap-2.5 rounded-md border border-border px-3.5 py-3">
+        <BackBar label="Stats" />
+        <Header eyebrow="In the store" title="Going shopping?" />
+        <form onSubmit={(e) => { e.preventDefault(); nav(`/shop/search?q=${encodeURIComponent(q)}`) }} className="flex items-center gap-2 rounded-full border border-border px-4 py-2.5">
           <Icon name="search" size={20} />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Do I already own this?" enterKeyHint="search" className="w-full bg-transparent text-[15px] outline-none placeholder:text-text/50" />
         </form>
@@ -30,17 +162,11 @@ export function Shop() {
           <span className="flex items-center gap-2.5 text-[16px] font-semibold"><Icon name="camera" />Would this go with…</span>
           <p className="text-[13px] leading-[1.4] text-text/70">Snap something in the store and see it next to your closet.</p>
         </Card>
-        <div className="flex items-center justify-between"><Heading size={18}>Your gaps</Heading><Link to="/shop/gaps" className="text-[13px] font-medium text-text/70">See all</Link></div>
-        <div className="-mt-2">
-          {gaps.length ? gaps.slice(0, 2).map((g) => <ListRow key={g.id} title={g.label} detail={gapDetail(g)} to="/shop/gaps" />) : <p className="py-3 text-[14px] text-text-muted">No gaps yet — the audit and weather nudges add them here.</p>}
+        <div>
+          <div className="flex items-center justify-between"><Heading size={16}>Your gaps</Heading><Link to="/shop/gaps" className="text-[13px] font-medium text-brown">See all</Link></div>
+          {gaps.length ? gaps.slice(0, 2).map((g) => <ListRow key={g.id} title={g.label} detail={gapDetail(g)} to="/shop/gaps" />) : <p className="py-3 text-[13px] text-text-muted">No gaps yet — the audit and weather nudges add them here.</p>}
+          <ListRow title="Wishlist" detail={`${state.wishlist.length} ${state.wishlist.length === 1 ? 'thing' : 'things'} you saw but didn’t buy`} to="/shop/wishlist" />
         </div>
-        <div className="flex items-center justify-between"><Heading size={18}>What you own</Heading><Link to="/closet" className="text-[13px] font-medium text-text/70">Closet</Link></div>
-        <div className="grid grid-cols-3 gap-2">
-          {ALL_CATS.map((c) => (
-            <Card key={c} className="p-3"><p className="text-[20px] font-semibold">{countPieces(active.filter((i) => i.category === c))}</p><p className="text-[12px] text-text-muted">{CATEGORY_LABEL[c]}</p></Card>
-          ))}
-        </div>
-        <ListRow title="Wishlist" detail={`${state.wishlist.length} ${state.wishlist.length === 1 ? 'thing' : 'things'} you saw but didn’t buy`} to="/shop/wishlist" />
       </div>
     </Screen>
   )
@@ -72,7 +198,7 @@ export function SearchResult() {
       <div className="flex flex-1 flex-col gap-3.5">
         <BackBar />
         {!online && <p className="rounded-[10px] bg-primary px-3.5 py-2.5 text-[13px] font-medium text-cloud">You’re offline — showing your saved closet.</p>}
-        <label className="flex items-center gap-2.5 rounded-md border border-border px-3.5 py-3">
+        <label className="flex items-center gap-2 rounded-full border border-border px-4 py-2.5">
           <Icon name="search" size={20} />
           <input autoFocus value={q} onChange={(e) => setParams({ q: e.target.value }, { replace: true })} placeholder="black jeans" className="w-full bg-transparent text-[15px] outline-none" />
         </label>
@@ -101,7 +227,7 @@ export function SearchResult() {
   )
 }
 
-const GOES_WITH: Record<Category, Category[]> = { top: ['bottom', 'shoes', 'outerwear'], sweater: ['bottom', 'shoes', 'outerwear'], bottom: ['top', 'sweater', 'shoes', 'outerwear'], dress: ['outerwear', 'shoes', 'accessory'], lounge: ['lounge', 'top', 'sweater'], outerwear: ['top', 'sweater', 'bottom', 'dress'], shoes: ['bottom', 'dress', 'top'], accessory: ['top', 'sweater', 'dress', 'outerwear'] }
+const GOES_WITH: Record<Category, Category[]> = { top: ['bottom', 'shoes', 'outerwear'], sweater: ['bottom', 'shoes', 'outerwear'], bottom: ['top', 'sweater', 'shoes', 'outerwear'], dress: ['outerwear', 'shoes'], outerwear: ['top', 'sweater', 'bottom', 'dress'], shoes: ['bottom', 'dress', 'top'] }
 
 export function WouldThisGo() {
   const { state, addPhotos, addWish } = useStore()

@@ -77,8 +77,7 @@ export function suggest(s: State, date: string, w: DayWeather | undefined, exclu
   const pool = s.items.filter((i) =>
     i.status === 'active' && i.tagged &&
     (dayType === 'work' ? i.context !== 'weekend' : i.context !== 'work') &&
-    !(rain && i.delicate) && !exclude.has(i.id) &&
-    (i.category !== 'lounge' || (dayType === 'off' && activities.includes('Lounging'))),
+    !(rain && i.delicate) && !exclude.has(i.id),
   )
   const fresh = pool.filter((i) => !recent.has(i.id))
 
@@ -104,17 +103,9 @@ export function suggest(s: State, date: string, w: DayWeather | undefined, exclu
   const levelWord = dayType === 'work' ? 'work' : levels[0] === 'going-out' ? 'going-out' : levels[0] === 'athletic' ? 'gym' : 'casual'
 
   const preferDress = levels[0] === 'going-out'
-  const lounging = dayType === 'off' && activities.length > 0 && activities.every((a) => a === 'Lounging')
-  const lounge = lounging ? pick('lounge', () => true) : undefined
   const dress = pick('dress')
   const top = pick(['top', 'sweater']), bottom = pick('bottom')
-  if (lounge) {
-    // Lounging: lounge pieces first (a set, or a lounge piece plus a top/bottom).
-    chosen.push(lounge)
-    const second = [...fresh, ...pool].find((i) => i.id !== lounge.id && i.category === 'lounge')
-    if (second) chosen.push(second)
-    else if (top) chosen.push(top) // one lounge piece (e.g. joggers) + a top
-  } else if (preferDress && dress) chosen.push(dress)
+  if (preferDress && dress) chosen.push(dress)
   else if (top && bottom) chosen.push(top, bottom)
   else if (dress) chosen.push(dress)
   else { if (!top) missing.push(`${levelWord} tops`); if (!bottom) missing.push(`${levelWord} bottoms`); if (top) chosen.push(top); if (bottom) chosen.push(bottom) }
@@ -126,9 +117,6 @@ export function suggest(s: State, date: string, w: DayWeather | undefined, exclu
   if (veryCold) { outer = pick('outerwear', (i) => i.warmth === 'warm'); if (!outer) missing.push('warm outerwear') }
   else if (cold || rain) { outer = pick('outerwear'); if (!outer) missing.push(rain ? 'a rain-ready layer' : 'a warm layer') }
   if (outer) chosen.push(outer)
-
-  const acc = pick('accessory')
-  if (acc) chosen.push(acc)
 
   // Reason line
   const bits: string[] = []

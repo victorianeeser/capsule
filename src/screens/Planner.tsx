@@ -95,10 +95,10 @@ function PlannedCard({ p }: { p: PlannedOutfit }) {
   if (!o) return null
   const edit = () => { setDraft({ date: p.date, itemIds: o.itemIds, layout: o.layout, editingId: p.id, occasion: p.occasion, note: p.note }); nav('/planner/canvas') }
   return (
-    <div onClick={edit} className="relative flex w-[350px] shrink-0 cursor-pointer flex-col gap-3 overflow-hidden rounded-[22px] bg-surface p-4">
+    <div onClick={edit} className="relative flex w-[350px] shrink-0 cursor-pointer flex-col gap-3 overflow-hidden rounded-[22px] light-in-dark bg-surface p-4">
       <div className="flex h-9 items-center gap-2 pr-11">
         <Link to={`/planner/off-day?date=${p.date}`} onClick={(e) => e.stopPropagation()} className="rounded-full bg-primary px-3 py-[7px] text-[13px] font-medium text-cloud">{p.occasion}</Link>
-        {p.suggested && <span className="flex items-center gap-1.5 rounded-full bg-soft px-2.5 py-[6px] text-[12px] font-medium"><Icon name="spark" size={14} />Suggested</span>}
+        {p.suggested && <span className="flex items-center gap-1.5 rounded-full bg-brown-soft px-2.5 py-[6px] text-[12px] font-medium text-brown"><Icon name="spark" size={14} />Suggested</span>}
       </div>
       <button onClick={(e) => { e.stopPropagation(); setMenu(!menu) }} className="absolute top-4 right-4 z-20 flex h-9 w-9 items-center justify-center rounded-full bg-cloud" aria-label="More"><Icon name="more" size={20} /></button>
       {menu && (
@@ -153,7 +153,7 @@ function SuggestionCard({ date }: { date: string }) {
     <div className="flex w-[350px] shrink-0 flex-col gap-3 overflow-hidden rounded-[22px] border-[1.5px] border-dashed border-accent p-4">
       <div className="flex h-9 items-center gap-2">
         <span className="rounded-full bg-primary px-3 py-[7px] text-[13px] font-medium text-cloud">{s.occasion}</span>
-        <span className="flex items-center gap-1.5 rounded-full bg-soft px-2.5 py-[6px] text-[12px] font-medium"><Icon name="spark" size={14} />Suggestion</span>
+        <span className="flex items-center gap-1.5 rounded-full bg-brown-soft px-2.5 py-[6px] text-[12px] font-medium text-brown"><Icon name="spark" size={14} />Suggestion</span>
       </div>
       <OutfitTile itemIds={s.itemIds} />
       <div className="flex flex-col gap-2">
@@ -205,7 +205,7 @@ export function PlannerDay() {
       <div {...daySwipe.handlers} className="relative flex flex-1 touch-pan-y flex-col items-center pb-6 select-none">
         <div style={daySwipe.style} className="flex flex-col items-center gap-3.5">
           {planned.length ? planned.map((p) => <PlannedCard key={p.id} p={p} />) : <SuggestionCard date={date} />}
-          <button onClick={add} className="flex h-14 w-[350px] items-center justify-center rounded-lg border-[1.2px] border-dashed border-accent text-[15px] font-medium text-text/70">
+          <button onClick={add} className="flex h-11 w-[350px] items-center justify-center rounded-full border-[1.2px] border-dashed border-accent text-[14px] font-medium text-text/70">
             + {planned.length ? 'Add another outfit' : 'Build my own'}
           </button>
         </div>
@@ -223,7 +223,7 @@ function MiniCollage({ itemIds, layout }: { itemIds: string[]; layout?: Placed[]
   return <span ref={ref} className="absolute inset-0"><Collage itemIds={itemIds} layout={layout} width={w} height={66} top={3} padX={2} /></span>
 }
 /* ---------------- Outfit colors (Month → Colors) ---------------- */
-const SWATCH_ORDER = ['outerwear', 'sweater', 'top', 'dress', 'lounge', 'bottom', 'shoes', 'accessory']
+const SWATCH_ORDER = ['outerwear', 'sweater', 'top', 'dress', 'bottom', 'shoes']
 /** A color as a block: a hex from a photo or the editor, a tag name (Blue, Denim…), or "Pattern" (striped). */
 const swatchStyle = (c: string): React.CSSProperties =>
   c.startsWith('#') ? { background: c }
@@ -509,10 +509,10 @@ export function Canvas() {
         className="relative h-[630px] shrink-0 touch-none overflow-hidden rounded-[28px] bg-board">
         <CircleButton className="absolute top-[18px] left-[18px] z-10 !bg-cloud" onClick={() => { keep(); nav(-1) }} />
         <div className="absolute top-[18px] right-[18px] z-10 flex items-center gap-2">
-          <button onClick={toggleFav} aria-label={draft.favoriteId ? 'Remove from favorites' : 'Save to favorites'} aria-pressed={!!draft.favoriteId}
+          {!draft.outfitId && <button onClick={toggleFav} aria-label={draft.favoriteId ? 'Remove from favorites' : 'Save to favorites'} aria-pressed={!!draft.favoriteId}
             className={`flex h-10 w-10 items-center justify-center rounded-full ${draft.favoriteId ? 'bg-primary text-cloud' : 'bg-cloud'}`}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill={draft.favoriteId ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" /></svg>
-          </button>
+          </button>}
           <button onClick={() => { keep(); nav('/planner/details') }} className="flex items-center gap-2 rounded-full bg-primary px-4 py-2.5 text-[15px] font-semibold text-cloud">Next <Icon name="arrow" size={18} /></button>
         </div>
         {placed.map((p) => {
@@ -587,7 +587,7 @@ export function AddClothes() {
 /* ---------------- Outfit details ---------------- */
 const OCCASIONS = ['Work day', 'Off day', ...ACTIVITIES]
 export function OutfitDetails() {
-  const { state, plan, setDraft, weatherFor, removeFavorite, saveFavorite } = useStore()
+  const { state, plan, setDraft, weatherFor, removeFavorite, saveFavorite, updateOutfit } = useStore()
   const nav = useNavigate()
   const { draft } = useDraft()
   // Built from Closet → Outfits: it's a reusable outfit first; planning it for a day is optional.
@@ -604,16 +604,17 @@ export function OutfitDetails() {
   const save = () => {
     const occasion = occ === 'Work day' ? `Work day · ${state.profile.workHours}` : occ
     if (draft.favoriteId) removeFavorite(draft.favoriteId) // the hearted copy is replaced by this saved outfit
-    if (planned) plan({ date, itemIds: draft.itemIds, layout: draft.layout, occasion, note, reason: draft.reason, suggested: draft.suggested, editingId: date === draft.date ? draft.editingId : undefined, favorite: forOutfits || fav })
-    else saveFavorite(draft.itemIds, draft.layout)
+    if (draft.outfitId) updateOutfit(draft.outfitId, draft.itemIds, draft.layout) // editing a saved outfit: change it in place
+    if (planned) plan({ date, itemIds: draft.itemIds, layout: draft.layout, occasion, note, reason: draft.reason, suggested: draft.suggested, editingId: date === draft.date ? draft.editingId : undefined, favorite: draft.outfitId ? false : forOutfits || fav })
+    else if (!draft.outfitId) saveFavorite(draft.itemIds, draft.layout)
     setDraft(undefined)
-    toast(forOutfits ? (alsoPlan ? 'Saved to Outfits · planned' : 'Saved to Outfits') : draft.editingId && date === draft.date ? 'Changes saved' : 'Outfit saved')
+    toast(draft.outfitId ? (alsoPlan ? 'Changes saved · planned' : 'Changes saved') : forOutfits ? (alsoPlan ? 'Saved to Outfits · planned' : 'Saved to Outfits') : draft.editingId && date === draft.date ? 'Changes saved' : 'Outfit saved')
     nav(planned ? `/planner?date=${date}` : '/closet?view=outfits', { replace: true })
   }
   const row = 'flex items-center gap-3.5 border-b border-border py-3.5'
   return (
     <Screen>
-      <div className="flex items-center"><div className="w-20"><CircleButton /></div><h1 className="display flex-1 text-center text-[24px]">{draft.editingId ? 'Edit outfit' : 'New outfit'}</h1><div className="w-20" /></div>
+      <div className="flex items-center"><div className="w-20"><CircleButton /></div><h1 className="display flex-1 text-center text-[24px]">{draft.editingId || draft.outfitId ? 'Edit outfit' : 'New outfit'}</h1><div className="w-20" /></div>
       <div className="flex justify-center pt-3.5"><div className="relative h-[280px] w-[210px] overflow-hidden rounded-[18px] bg-tile"><Collage itemIds={draft.itemIds} layout={draft.layout} width={210} height={268} top={12} /></div></div>
       {planned && <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note…" className="mt-3.5 bg-transparent text-[16px] outline-none placeholder:text-text/45" />}
       <div className="mt-2">
@@ -636,7 +637,7 @@ export function OutfitDetails() {
         <div className="flex items-center gap-3.5 py-3.5"><Icon name="lock" size={24} /><div className="flex-1"><p className="text-[16px] font-medium">Private to you</p><p className="text-[13px] text-text-muted">Saved on this device only</p></div></div>
       </div>
       <div className="flex-1" />
-      <Button onClick={save}>{draft.editingId ? 'Save changes' : forOutfits && !alsoPlan ? 'Save to Outfits' : 'Save outfit'}</Button>
+      <Button onClick={save}>{draft.editingId || (draft.outfitId && !alsoPlan) ? 'Save changes' : forOutfits && !alsoPlan ? 'Save to Outfits' : 'Save outfit'}</Button>
     </Screen>
   )
 }
