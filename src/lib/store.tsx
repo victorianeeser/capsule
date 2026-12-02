@@ -5,7 +5,7 @@ import { cutOut, hasTransparency, prepareCutout, shrink } from './images'
 import { toast } from './toast'
 import { getForecast, type DayWeather, type Forecast } from './weather'
 import { addDays, dayName, today } from './dates'
-import { occasionLabel as occasionLabelFor, suggest, type Suggestion } from './suggest'
+import { autoSuggests, occasionLabel as occasionLabelFor, suggest, type Ahead, type Suggestion } from './suggest'
 
 /**
  * Turn a photo filename into a starting name/brand, e.g.
@@ -41,7 +41,7 @@ function useStoreValue() {
   stateRef.current = state
 
   // Load once, then save (debounced) on every change.
-  useEffect(() => { loadState().then((s) => { if (s) setState({ ...EMPTY, ...s, items: (s.items ?? []).map(migrateItem), profile: { ...DEFAULT_PROFILE, ...s.profile } }); setReady(true) }) }, [])
+  useEffect(() => { loadState().then((s) => { if (s) setState({ ...EMPTY, ...s, items: (s.items ?? []).map(migrateItem), planned: (s.planned ?? []).map((p) => (p.occasion?.startsWith('Work day') ? { ...p, occasion: 'Work' } : p)) /* the tag is just "Work" now (2026-12-01) */, profile: { ...DEFAULT_PROFILE, ...s.profile } }); setReady(true) }) }, [])
   useEffect(() => {
     if (!ready) return
     const t = setTimeout(() => saveState(state), 250)
@@ -158,7 +158,18 @@ function useStoreValue() {
   }, [update])
 
   /* ---------------- planning ---------------- */
-  const suggestFor = useCallback((date: string, exclude?: Set<string>): Suggestion => suggest(stateRef.current, date, weatherFor(date), exclude), [weatherFor])
+  // Future days: walk forward from today, so each unplanned day's suggestion knows what the days before it were given
+  // (no repeats within the repeat window, none Mon–Fri on work weeks) — the week gets a new outfit every day.
+  const suggestFor = useCallback((date: string, exclude?: Set<string>): Suggestion => {
+    const s = stateRef.current
+    const ahead: Ahead[] = []
+    const t = today()
+    for (let d = date > addDays(t, 7) ? addDays(date, -7) : t; d < date; d = addDays(d, 1)) {
+      if (!autoSuggests(s, d) || s.planned.some((p) => p.date === d)) continue
+      ahead.push({ date: d, itemIds: suggest(s, d, weatherFor(d), undefined, ahead).itemIds })
+    }
+    return suggest(s, date, weatherFor(date), exclude, ahead)
+  }, [weatherFor])
 
   const plan = useCallback((p: { date: string; itemIds: string[]; occasion: string; note?: string; reason?: string; suggested?: boolean; layout?: Outfit['layout']; editingId?: string; favorite?: boolean }) => {
     const existingNow = p.editingId ? stateRef.current.planned.find((x) => x.id === p.editingId) : undefined

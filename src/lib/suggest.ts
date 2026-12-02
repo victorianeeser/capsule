@@ -12,7 +12,7 @@ export function dayInfo(s: State, date: string): { dayType: DayType; activities:
 
 export function occasionLabel(s: State, date: string) {
   const { dayType, activities } = dayInfo(s, date)
-  if (dayType === 'work') return `Work day · ${s.profile.workHours}`
+  if (dayType === 'work') return 'Work'
   return activities.length ? activities.join(' · ') : 'Off day'
 }
 
@@ -50,7 +50,10 @@ export function autoSuggests(s: State, date: string) {
 
 export interface Suggestion { itemIds: string[]; reason: string; missing: string[]; occasion: string }
 
-export function suggest(s: State, date: string, w: DayWeather | undefined, exclude = new Set<string>()): Suggestion {
+/** Outfits that will be suggested on earlier, still-unplanned days — so each day of the week gets a different one. */
+export interface Ahead { date: string; itemIds: string[] }
+
+export function suggest(s: State, date: string, w: DayWeather | undefined, exclude = new Set<string>(), ahead: Ahead[] = []): Suggestion {
   const { dayType, activities } = dayInfo(s, date)
   const levels = dressLevels(dayType, activities)
   const stats = wearStats(s)
@@ -66,9 +69,14 @@ export function suggest(s: State, date: string, w: DayWeather | undefined, exclu
   const use = (id: string, d: string) => { const u = uses.get(id) ?? new Set<string>(); u.add(d); uses.set(id, u) }
   const windowStart = addDays(date, -s.profile.repeatDays)
   for (const e of s.wear) if (e.wornOn >= windowStart && e.wornOn < date) use(e.itemId, e.wornOn)
+  // Planned outfits and the suggestions for the days before this one count as used too
+  const plannedIds = (p: (typeof s.planned)[number]) => s.outfits.find((o) => o.id === p.outfitId)?.itemIds ?? []
+  for (const p of s.planned) if (p.date >= windowStart && p.date < date) plannedIds(p).forEach((i) => use(i, p.date))
+  for (const a of ahead) if (a.date >= windowStart && a.date < date) a.itemIds.forEach((i) => use(i, a.date))
   if (dayType === 'work') {
     const mon = monday(date)
-    for (const p of s.planned) if (p.date >= mon && p.date < date) s.outfits.find((o) => o.id === p.outfitId)?.itemIds.forEach((i) => use(i, p.date))
+    for (const p of s.planned) if (p.date >= mon && p.date < date) plannedIds(p).forEach((i) => use(i, p.date))
+    for (const a of ahead) if (a.date >= mon && a.date < date) a.itemIds.forEach((i) => use(i, a.date))
     for (const e of s.wear) if (e.wornOn >= mon && e.wornOn < date) use(e.itemId, e.wornOn)
   }
   const qty = new Map(s.items.map((i) => [i.id, Math.max(1, i.quantity ?? 1)]))

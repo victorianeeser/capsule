@@ -6,18 +6,45 @@ import { ACTIVITIES, CATEGORIES, CATEGORY_LABEL, SWATCH, type Activity, type Cat
 import { addDays, dayShort, fmtLong, fmtShort, iso, monday, monthTitle, parse, weekStart } from '../lib/dates'
 import { autoSuggests, dayInfo, occasionLabel } from '../lib/suggest'
 import { deg, isRainy, condition } from '../lib/weather'
-import { autoLayout, Collage, Empty, ItemImage, MissingPieces, OutfitTile, Thumbs, usePhotoSwatches } from '../components'
+import { autoLayout, centerLayout, useAspects, Collage, Empty, ItemImage, MissingPieces, OutfitTile, Thumbs, usePhotoSwatches } from '../components'
 import { colorAt } from '../lib/color'
 import { toast } from '../lib/toast'
 
 /* ---------------- shared planner chrome ---------------- */
-function PlannerNav() {
-  const nav = useNavigate()
+function PlannerNav({ right }: { right?: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between px-5 pt-1 pb-2">
+    <div className="flex min-h-11 items-center justify-between px-5 pt-1 pb-2">
       <Title>Planner</Title>
-      <Pill onClick={() => nav('/planner')}>Today</Pill>
+      {right}
     </div>
+  )
+}
+
+/** The day's forecast as a pill — a little weather icon + high / low (Day view, top right). */
+function DayWeatherPill({ date }: { date: string }) {
+  const { weatherFor, state } = useStore()
+  const w = weatherFor(date)
+  if (!w) return <span className="rounded-full bg-surface px-3.5 py-2 text-[14px] font-medium text-text-muted">No forecast yet</span>
+  const kind = isRainy(w) ? 'rain' : condition(w.code)
+  return (
+    <span className="flex items-center gap-1.5 rounded-full bg-surface py-2 pr-3.5 pl-2.5 text-[14px] font-semibold" aria-label={`${deg(w.high, state.profile.unit)} high, ${deg(w.low, state.profile.unit)} low, ${kind}`}>
+      <WeatherIcon kind={kind} />{deg(w.high, state.profile.unit)} / {deg(w.low, state.profile.unit)}
+    </span>
+  )
+}
+function WeatherIcon({ kind }: { kind: string }) {
+  const sun = 'var(--color-weather)'
+  const cloud = <path d="M7.5 18.5a4 4 0 0 1-.4-8 5.5 5.5 0 0 1 10.6 1.6 3.2 3.2 0 0 1-.4 6.4z" fill="var(--color-cloud)" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden fill="none" strokeLinecap="round">
+      {kind === 'clear' && <g stroke={sun} strokeWidth="2"><circle cx="12" cy="12" r="4.2" fill={sun} stroke="none" />{[0, 45, 90, 135, 180, 225, 270, 315].map((a) => <path key={a} d="M12 3.2v1.8" transform={`rotate(${a} 12 12)`} />)}</g>}
+      {kind === 'partly cloudy' && <><g stroke={sun} strokeWidth="1.8"><circle cx="9" cy="9" r="3.3" fill={sun} stroke="none" />{[0, 60, 120, 180, 270, 315].map((a) => <path key={a} d="M9 2.6v1.4" transform={`rotate(${a} 9 9)`} />)}</g>{cloud}</>}
+      {(kind === 'cloudy' || kind === 'fog') && cloud}
+      {kind === 'fog' && <path d="M5 21h14" stroke="currentColor" strokeWidth="1.5" />}
+      {kind === 'rain' && <><g transform="translate(0 -3)">{cloud}</g><path d="M9 18.5l-1 2.5 M13 18.5l-1 2.5 M17 18.5l-1 2.5" stroke="var(--color-brown)" strokeWidth="1.6" /></>}
+      {kind === 'snow' && <><g transform="translate(0 -3)">{cloud}</g><path d="M9 19.5h.01 M13 21h.01 M17 19.5h.01" stroke="currentColor" strokeWidth="2.4" /></>}
+      {kind === 'storms' && <><g transform="translate(0 -3)">{cloud}</g><path d="M13 16l-2 3.5h3l-2 3.5" stroke={sun} strokeWidth="1.6" strokeLinejoin="round" /></>}
+    </svg>
   )
 }
 function DayMonth({ active, date }: { active: 'Day' | 'Month'; date: string }) {
@@ -32,13 +59,6 @@ function DayMonth({ active, date }: { active: 'Day' | 'Month'; date: string }) {
   )
 }
 const useDateParam = () => { const { today } = useStore(); return useSearchParams()[0].get('date') ?? today }
-
-function useWeatherText(date: string) {
-  const { weatherFor, state } = useStore()
-  const w = weatherFor(date)
-  if (!w) return 'No forecast yet'
-  return `${deg(w.high, state.profile.unit)} / ${deg(w.low, state.profile.unit)}${isRainy(w) ? ' · rain' : ` · ${condition(w.code)}`}`
-}
 
 /* ---------------- Swipe (touch + mouse) ---------------- */
 /**
@@ -100,7 +120,7 @@ function PlannedCard({ p }: { p: PlannedOutfit }) {
         <Link to={`/planner/off-day?date=${p.date}`} onClick={(e) => e.stopPropagation()} className="rounded-full bg-primary px-3 py-[7px] text-[13px] font-medium text-cloud">{p.occasion}</Link>
         {p.suggested && <span className="flex items-center gap-1.5 rounded-full bg-brown-soft px-2.5 py-[6px] text-[12px] font-medium text-brown"><Icon name="spark" size={14} />Suggested</span>}
       </div>
-      <button onClick={(e) => { e.stopPropagation(); setMenu(!menu) }} className="absolute top-4 right-4 z-20 flex h-9 w-9 items-center justify-center rounded-full bg-cloud" aria-label="More"><Icon name="more" size={20} /></button>
+      <button onClick={(e) => { e.stopPropagation(); setMenu(!menu) }} className="absolute top-4 right-4 z-20 flex h-9 w-9 items-center justify-center rounded-full border border-border bg-bg text-text" aria-label="More"><Icon name="more" size={22} strokeWidth={3.4} /></button>
       {menu && (
         <div onClick={(e) => e.stopPropagation()} className="unfold absolute top-14 right-3.5 z-30 flex w-40 flex-col rounded-md border border-border bg-bg py-1 text-[14px]">
           <button onClick={edit} className="px-4 py-2.5 text-left">Edit outfit</button>
@@ -130,7 +150,8 @@ function PlannedCard({ p }: { p: PlannedOutfit }) {
 
 
 function SuggestionCard({ date }: { date: string }) {
-  const { state, suggestFor, plan, addGap, toggleSkip } = useStore()
+  const { state, suggestFor, plan, addGap, toggleSkip, setDraft } = useStore()
+  const nav = useNavigate()
   const [ask, setAsk] = useState(false)
   useEffect(() => setAsk(false), [date])
   const s = suggestFor(date)
@@ -152,14 +173,20 @@ function SuggestionCard({ date }: { date: string }) {
   return (
     <div className="flex w-[350px] shrink-0 flex-col gap-3 overflow-hidden rounded-[22px] border-[1.5px] border-dashed border-accent p-4">
       <div className="flex h-9 items-center gap-2">
-        <span className="rounded-full bg-primary px-3 py-[7px] text-[13px] font-medium text-cloud">{s.occasion}</span>
-        <span className="flex items-center gap-1.5 rounded-full bg-brown-soft px-2.5 py-[6px] text-[12px] font-medium text-brown"><Icon name="spark" size={14} />Suggestion</span>
+        <span className="whitespace-nowrap rounded-full bg-primary px-3 py-[7px] text-[13px] font-medium text-cloud">{s.occasion}</span>
+        <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-brown-soft px-2.5 py-[6px] text-[12px] font-medium text-brown"><Icon name="spark" size={14} />Suggestion</span>
       </div>
       <OutfitTile itemIds={s.itemIds} />
       <div className="flex flex-col gap-2">
         {s.reason && <p className="text-[12px] text-text/70">{s.reason}</p>}
         {s.missing.length > 0 && <MissingPieces missing={s.missing} />}
-        {s.itemIds.length > 0 && <Button onClick={() => { plan({ date, itemIds: s.itemIds, occasion: s.occasion, reason: s.reason, suggested: true }); toast('Added to your plan') }}>Use this outfit</Button>}
+        {s.itemIds.length > 0 && (
+          <div className="flex gap-2.5">
+            {/* Change it: start from the suggestion and swap pieces (works on any day, past ones too) */}
+            <Button variant="secondary" onClick={() => { setDraft({ date, itemIds: s.itemIds, occasion: s.occasion }); nav(`/planner/add?date=${date}`) }}>Change it</Button>
+            <Button onClick={() => { plan({ date, itemIds: s.itemIds, occasion: s.occasion, reason: s.reason, suggested: true }); toast('Added to your plan') }}>Use this outfit</Button>
+          </div>
+        )}
       </div>
     </div>
   )
@@ -175,12 +202,11 @@ export function PlannerDay() {
   const week = Array.from({ length: 7 }, (_, i) => addDays(ws, i))
   const planned = state.planned.filter((p) => p.date === date).sort((a, b) => a.position - b.position)
   const add = () => { setDraft({ date, itemIds: [], occasion: occasionLabel(state, date) }); nav(`/planner/add?date=${date}`) }
-  const wText = useWeatherText(date)
   const daySwipe = useSwipe((dir) => setDate(addDays(date, dir)))
   const weekSwipe = useSwipe((dir) => setDate(addDays(date, dir * 7)), 40)
   return (
     <Screen tabs pad={false}>
-      <PlannerNav />
+      <PlannerNav right={<DayWeatherPill date={date} />} />
       <DayMonth active="Day" date={date} />
       <div {...weekSwipe.handlers} style={weekSwipe.style} className="flex touch-pan-y items-center bg-surface/50 px-2.5 py-3 select-none">
         {week.map((d) => {
@@ -196,10 +222,7 @@ export function PlannerDay() {
       </div>
       <div className="flex flex-col items-center gap-2 pt-3.5 pb-3">
         <p className="text-[16px] font-semibold">{fmtLong(date)}</p>
-        <div className="flex items-center gap-2">
-          <span className="rounded-full border border-border px-[15px] py-[9px] text-[14px] font-medium">{wText}</span>
-          {planned.length > 1 && <span className="text-[13px] font-medium text-text/55">{planned.length} outfits ↓</span>}
-        </div>
+        {planned.length > 1 && <span className="text-[13px] font-medium text-text/55">{planned.length} outfits ↓</span>}
       </div>
       {/* Swipe left/right anywhere here to change day; scroll up/down for more outfits that day. */}
       <div {...daySwipe.handlers} className="relative flex flex-1 touch-pan-y flex-col items-center pb-6 select-none">
@@ -472,6 +495,12 @@ export function Canvas() {
   const [placed, setPlaced] = useState<Placed[]>(initial)
   const [sel, setSel] = useState<string | null>(null)
   useEffect(() => { setPlaced(initial) }, [draft.itemIds.join()]) // eslint-disable-line react-hooks/exhaustive-deps
+  // A fresh auto-arranged outfit opens centered on the board; once you move or edit a piece it stays where you put it.
+  const fresh = useRef(!base.length)
+  const aspectV = useAspects(items)
+  useEffect(() => {
+    if (fresh.current && area.current) { const a = area.current; setPlaced((ps) => centerLayout(ps, items, a.offsetWidth, a.offsetHeight, 70, 40)) }
+  }, [aspectV, draft.itemIds.join()]) // eslint-disable-line react-hooks/exhaustive-deps
   const drag = useRef<{ key: string; mode: 'move' | 'size'; dx: number; dy: number; x0: number; s0: number } | null>(null)
   const area = useRef<HTMLDivElement>(null)
   const zoomOf = () => { const r = area.current!.getBoundingClientRect(); return { r, z: r.width / area.current!.offsetWidth || 1 } }
@@ -482,7 +511,7 @@ export function Canvas() {
     const px = (e.clientX - r.left) / z, py = (e.clientY - r.top) / z
     setPlaced((ps) => ps.map((p) => (p.key !== key ? p : mode === 'move' ? { ...p, x: px - dx, y: py - dy } : { ...p, s: Math.max(40, Math.min(420, s0 + (px - x0))) })))
   }
-  const keep = (ps = placed) => setDraft({ ...draft, layout: ps })
+  const keep = (ps = placed) => { fresh.current = false; setDraft({ ...draft, layout: ps }) }
   const change = (f: (ps: Placed[]) => Placed[]) => { const next = f(placed); setPlaced(next); keep(next) }
   const cur = placed.find((p) => p.key === sel)
   const resize = (k: number) => change((ps) => ps.map((p) => (p.key === sel ? { ...p, s: Math.max(40, Math.min(420, p.s * k)) } : p)))
@@ -585,24 +614,23 @@ export function AddClothes() {
 }
 
 /* ---------------- Outfit details ---------------- */
-const OCCASIONS = ['Work day', 'Off day', ...ACTIVITIES]
+const OCCASIONS = ['Work', 'Off day', ...ACTIVITIES]
 export function OutfitDetails() {
-  const { state, plan, setDraft, weatherFor, removeFavorite, saveFavorite, updateOutfit } = useStore()
+  const { state, plan, setDraft, removeFavorite, saveFavorite, updateOutfit } = useStore()
   const nav = useNavigate()
   const { draft } = useDraft()
   // Built from Closet → Outfits: it's a reusable outfit first; planning it for a day is optional.
   const forOutfits = !!draft.forOutfits && !draft.editingId
   const [alsoPlan, setAlsoPlan] = useState(false)
   const [date, setDate] = useState(draft.date)
-  const base = draft.occasion?.startsWith('Work day') ? 'Work day' : draft.occasion?.split(' · ')[0] ?? 'Work day'
+  const base = draft.occasion?.startsWith('Work') ? 'Work' : draft.occasion?.split(' · ')[0] ?? 'Work'
   const [occ, setOcc] = useState(OCCASIONS.includes(base) ? base : 'Off day')
   const [note, setNote] = useState(draft.note ?? '')
   const existing = draft.editingId ? state.planned.find((p) => p.id === draft.editingId) : undefined
   const [fav, setFav] = useState(!!draft.favoriteId || (existing ? !!state.outfits.find((o) => o.id === existing.outfitId)?.isFavorite : false))
-  const w = weatherFor(date)
   const planned = !forOutfits || alsoPlan
   const save = () => {
-    const occasion = occ === 'Work day' ? `Work day · ${state.profile.workHours}` : occ
+    const occasion = occ
     if (draft.favoriteId) removeFavorite(draft.favoriteId) // the hearted copy is replaced by this saved outfit
     if (draft.outfitId) updateOutfit(draft.outfitId, draft.itemIds, draft.layout) // editing a saved outfit: change it in place
     if (planned) plan({ date, itemIds: draft.itemIds, layout: draft.layout, occasion, note, reason: draft.reason, suggested: draft.suggested, editingId: date === draft.date ? draft.editingId : undefined, favorite: draft.outfitId ? false : forOutfits || fav })
@@ -617,7 +645,7 @@ export function OutfitDetails() {
       <div className="flex items-center"><div className="w-20"><CircleButton /></div><h1 className="display flex-1 text-center text-[24px]">{draft.editingId || draft.outfitId ? 'Edit outfit' : 'New outfit'}</h1><div className="w-20" /></div>
       <div className="flex justify-center pt-3.5"><div className="relative h-[280px] w-[210px] overflow-hidden rounded-[18px] bg-tile"><Collage itemIds={draft.itemIds} layout={draft.layout} width={210} height={268} top={12} /></div></div>
       {planned && <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note…" className="mt-3.5 bg-transparent text-[16px] outline-none placeholder:text-text/45" />}
-      <div className="mt-2">
+      <div className="mt-2 [&>*:last-child]:border-b-0">
         {forOutfits ? (
           <>
             <div className={row}><Icon name="heart" size={24} /><div className="flex-1"><p className="text-[16px] font-medium">Saves to Outfits</p><p className="text-[13px] text-text-muted">Closet → Outfits, ready to reuse anytime</p></div><Icon name="check" size={22} /></div>
@@ -629,12 +657,10 @@ export function OutfitDetails() {
             <label className={row}><Icon name="calendar" size={24} /><span className="flex-1 text-[16px] font-medium">Date</span>
               <input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} className="bg-transparent text-right text-[15px] font-semibold outline-none" /></label>
             <div className="flex flex-col gap-2 border-b border-border py-3.5"><span className="flex items-center gap-3.5 text-[16px] font-medium"><Icon name="brief" size={24} />Occasion</span>
-              <div className="no-scrollbar flex gap-2 overflow-x-auto">{OCCASIONS.map((o) => <Chip key={o} small label={o} selected={occ === o} onClick={() => setOcc(o)} />)}</div></div>
-            <div className={row}><Icon name="rain" size={24} /><span className="flex-1 text-[16px] font-medium">Weather</span><span className="text-[15px] font-semibold">{w ? `${deg(w.high, state.profile.unit)} / ${deg(w.low, state.profile.unit)}${isRainy(w) ? ' · rain' : ''}` : '—'}</span></div>
+              <div className="flex flex-wrap gap-2">{OCCASIONS.map((o) => <Chip key={o} small label={o} selected={occ === o} onClick={() => setOcc(o)} />)}</div></div>
           </>
         )}
         {!forOutfits && <div className={row}><Icon name="heart" size={24} /><div className="flex-1"><p className="text-[16px] font-medium">Save to Outfits</p><p className="text-[13px] text-text-muted">Also keep it in Closet → Outfits to reuse</p></div><Toggle initial={fav} onChange={setFav} /></div>}
-        <div className="flex items-center gap-3.5 py-3.5"><Icon name="lock" size={24} /><div className="flex-1"><p className="text-[16px] font-medium">Private to you</p><p className="text-[13px] text-text-muted">Saved on this device only</p></div></div>
       </div>
       <div className="flex-1" />
       <Button onClick={save}>{draft.editingId || (draft.outfitId && !alsoPlan) ? 'Save changes' : forOutfits && !alsoPlan ? 'Save to Outfits' : 'Save outfit'}</Button>

@@ -17,6 +17,7 @@ export interface Item {
   size?: string           // S/M/L or 0–12 for bottoms, 8/9/10 for shoes
   quantity?: number       // how many identical ones you own (e.g. 10 leggings); default 1
   category: Category
+  kind?: string           // type within the category (Tank, Long sleeve, Jeans…) — KINDS order is lightest → heaviest
   colors: string[]        // one or more (e.g. Blue + Black)
   materials?: string[]    // what it's made of (Denim, Suede, Knit…)
   tags?: string[]         // your own labels (Interview, Vacation…)
@@ -43,7 +44,7 @@ export interface PlannedOutfit {
   id: string
   date: string            // yyyy-mm-dd
   outfitId: string
-  occasion: string        // "Work day · 9–5", "Gym", …
+  occasion: string        // "Work", "Gym", …
   position: number
   note: string
   suggested?: boolean
@@ -93,7 +94,7 @@ export const DRESS_LABEL: Record<DressLevel, string> = { casual: 'Casual', work:
 export const WARMTH_LABEL: Record<Warmth, string> = { light: 'Light', mid: 'Mid', warm: 'Warm' }
 export const CONTEXT_LABEL: Record<Context, string> = { work: 'Work', weekend: 'Weekend', both: 'Both' }
 /** Color tags in rainbow order, then neutrals, metallics and Pattern. (Denim is a material now.) */
-export const COLORS = ['Red', 'Burgundy', 'Pink', 'Orange', 'Yellow', 'Mustard', 'Green', 'Olive', 'Teal', 'Light blue', 'Blue', 'Navy', 'Lavender', 'Purple', 'Brown', 'Tan', 'Cream', 'White', 'Gray', 'Black', 'Gold', 'Silver', 'Pattern']
+export const COLORS = ['White', 'Cream', 'Tan', 'Red', 'Burgundy', 'Pink', 'Orange', 'Yellow', 'Gold', 'Green', 'Dark green', 'Olive', 'Teal', 'Light blue', 'Blue', 'Navy', 'Lavender', 'Purple', 'Brown', 'Gray', 'Silver', 'Black', 'Pattern']
 /** What a piece is made of (multi-select). Delicate ones turn on "Delicate" (skipped on rainy days). */
 export const MATERIALS = ['Cotton', 'Denim', 'Knit', 'Wool', 'Cashmere', 'Linen', 'Silk', 'Satin', 'Leather', 'Suede', 'Corduroy', 'Velvet', 'Fleece', 'Nylon']
 export const DELICATE_MATERIALS = ['Suede', 'Silk', 'Satin', 'Velvet', 'Cashmere']
@@ -101,14 +102,36 @@ export const DELICATE_MATERIALS = ['Suede', 'Silk', 'Satin', 'Velvet', 'Cashmere
 export const SIZES_FOR = (c: Category): string[] => (c === 'shoes' ? ['8', '9', '10'] : ['S', 'M', 'L'])
 /** Bottoms also come in number sizes (jeans 2 4 6 8 …). */
 export const NUMBER_SIZES_FOR = (c: Category): string[] => (c === 'bottom' ? ['0', '2', '4', '6'] : [])
+/** Types within each category, lightest → heaviest. Closet → Sort by Color walks them in this order inside each color. */
+export const KINDS: Record<Category, string[]> = {
+  top: ['Tank', 'Short sleeve', 'Long sleeve'],
+  sweater: ['Vest', 'Cardigan', 'Crewneck', 'Hoodie', 'Turtleneck'],
+  bottom: ['Shorts', 'Skirt', 'Leggings', 'Pants', 'Jeans', 'Sweatpants'],
+  dress: ['Mini', 'Midi', 'Maxi'],
+  outerwear: ['Vest', 'Blazer', 'Jacket', 'Coat', 'Puffer'],
+  shoes: ['Sandals', 'Flats', 'Sneakers', 'Heels', 'Boots'],
+}
+/** Words in a piece's name that give away its type, for pieces you haven't picked one for. */
+const KIND_WORDS: Record<Category, [RegExp, string][]> = {
+  top: [[/tank|cami|halter|tube/, 'Tank'], [/long ?sleeve|button|blouse|shirt jacket|oxford|henley/, 'Long sleeve'], [/tee|t-shirt|short ?sleeve|polo|baby tee/, 'Short sleeve']],
+  sweater: [[/vest/, 'Vest'], [/cardi/, 'Cardigan'], [/hood|zip/, 'Hoodie'], [/turtle|mock/, 'Turtleneck'], [/crew|pullover|sweatshirt/, 'Crewneck']],
+  bottom: [[/sweat|jogger/, 'Sweatpants'], [/legging|bike short/, 'Leggings'], [/short/, 'Shorts'], [/skirt|skort/, 'Skirt'], [/jean|denim/, 'Jeans'], [/pant|trouser|slack|chino|cargo/, 'Pants']],
+  dress: [[/maxi/, 'Maxi'], [/midi/, 'Midi'], [/mini/, 'Mini']],
+  outerwear: [[/puffer|parka|down/, 'Puffer'], [/coat|trench/, 'Coat'], [/blazer/, 'Blazer'], [/vest/, 'Vest'], [/jacket|bomber|shacket/, 'Jacket']],
+  shoes: [[/sandal|slide|flip/, 'Sandals'], [/boot/, 'Boots'], [/heel|pump|stiletto/, 'Heels'], [/sneaker|trainer|runner/, 'Sneakers'], [/flat|loafer|ballet|mule/, 'Flats']],
+}
+/** The piece's type: the one you picked, else a guess from its name. */
+export const kindOf = (i: Item): string | undefined => i.kind ?? KIND_WORDS[i.category]?.find(([re]) => re.test(i.name.toLowerCase()))?.[1]
+/** How the closet is arranged by color: white first, the light neutrals, then the rainbow in the same order as the swatches (red → orange → yellow → green → blue → purple), then dark neutrals. */
+export const CLOSET_COLOR_ORDER = COLORS
 export const colorText = (i: Item) => i.colors.join(' & ')
 /** How each color tag looks as a swatch (Month view → Colors). These are clothing colors, not UI colors. "Pattern" is drawn striped. */
 export const SWATCH: Record<string, string> = {
-  Red: '#A8372F', Burgundy: '#6E2233', Pink: '#E3A6B4', Orange: '#D9773A', Yellow: '#E3C55A', Mustard: '#C49A2C',
-  Green: '#5E7A55', Olive: '#7A7A45', Teal: '#2F7A78', 'Light blue': '#A9C6E3', Blue: '#5B84B1', Navy: '#26334C',
+  Red: '#B3202A', Burgundy: '#6E2233', Pink: '#E3A6B4', Orange: '#D9773A', Yellow: '#F2DE8A',
+  Green: '#5E7A55', 'Dark green': '#2F4A36', Olive: '#7A7A45', Teal: '#2F7A78', 'Light blue': '#A9C6E3', Blue: '#5B84B1', Navy: '#26334C',
   Lavender: '#B7A7D6', Purple: '#7D5A8C', Brown: '#6B4F3A', Tan: '#C8A97E', Cream: '#EFE6D2', White: '#FFFFFF',
   Gray: '#9C9993', Black: '#1F1C1A', Gold: '#C9A44C', Silver: '#C2C4C7',
-  Denim: '#6F8AA8', // older saved palettes only
+  Denim: '#6F8AA8', Mustard: '#C49A2C', // older saved palettes only
 }
 /** How many pieces a list really is, counting quantities (10 leggings = 10). */
 export const countPieces = (items: Item[]) => items.reduce((n, i) => n + Math.max(1, i.quantity ?? 1), 0)
@@ -126,8 +149,8 @@ export function migrateItem(i: Item & { dressLevel?: DressLevel; color?: string 
     // Accessories were removed too (2026-12-01): those pieces become Tops — retag them if needed.
     category: (rest.category as string) === 'lounge' ? 'bottom' : (rest.category as string) === 'accessory' ? 'top' : rest.category,
     dressLevels: Array.isArray(i.dressLevels) && i.dressLevels.length ? i.dressLevels : [dressLevel ?? 'casual'],
-    // "Denim" used to be a color: it becomes Blue + the Denim material.
-    colors: (Array.isArray(i.colors) ? i.colors : color ? [color] : []).map((c) => (c === 'Denim' ? 'Blue' : c)).filter((c, n, a) => a.indexOf(c) === n),
+    // "Denim" used to be a color: it becomes Blue + the Denim material. "Mustard" was removed (2026-12-01): it becomes Gold.
+    colors: (Array.isArray(i.colors) ? i.colors : color ? [color] : []).map((c) => (c === 'Denim' ? 'Blue' : c === 'Mustard' ? 'Gold' : c)).filter((c, n, a) => a.indexOf(c) === n),
     materials: i.materials ?? ((Array.isArray(i.colors) ? i.colors : [color]).includes('Denim') ? ['Denim'] : undefined),
   }
 }

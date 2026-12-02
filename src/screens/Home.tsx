@@ -331,10 +331,11 @@ function PhotoBadge({ id }: { id: string }) {
 }
 
 /** Your favorite outfits as a grid of tiles with "Edit" and "Plan it" — used on the Favorites page and in Closet → Outfits. */
-export function FavoritesGrid() {
+/** Closet → Outfits grid. With `itemId`, it lists every outfit that piece is in instead (item page → "In N saved outfits"). */
+export function FavoritesGrid({ itemId }: { itemId?: string } = {}) {
   const { state, tomorrow, setDraft, removeFavorite } = useStore()
   const nav = useNavigate()
-  const favs = state.outfits.filter((o) => o.isFavorite && o.itemIds.length).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  const favs = state.outfits.filter((o) => o.itemIds.length && (itemId ? o.itemIds.includes(itemId) : o.isFavorite)).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   const wear = (o: (typeof favs)[number]) => { setDraft({ date: tomorrow, itemIds: o.itemIds, layout: o.layout, occasion: occasionLabel(state, tomorrow) }); nav(`/planner/details?date=${tomorrow}`) }
   const build = () => { setDraft({ date: tomorrow, itemIds: [], occasion: occasionLabel(state, tomorrow), forOutfits: true }); nav(`/planner/add?date=${tomorrow}`) }
   const edit = (o: (typeof favs)[number]) => { setDraft({ date: tomorrow, itemIds: o.itemIds, layout: o.layout, occasion: occasionLabel(state, tomorrow), forOutfits: true, outfitId: o.id }); nav('/planner/canvas') }
@@ -345,19 +346,20 @@ export function FavoritesGrid() {
       <Icon name="chev" size={20} />
     </Link>
   )
+  if (itemId && !favs.length) return <Empty icon="heart" title="Not in any outfits" body="Outfits with this piece show up here." />
   if (!favs.length) return <>{snap}<Empty icon="heart" title="No saved outfits yet" body="Snap one above, or build an outfit and tap the heart on the canvas." action={<Button onClick={build}>Build an outfit</Button>} /></>
   return (
     <>
-      {snap}
+      {!itemId && snap}
       <div className="grid grid-cols-2 gap-3">
         {favs.map((o) => (
           <div key={o.id} className="flex flex-col overflow-hidden rounded-[18px] bg-surface">
             <div className="relative h-[190px] bg-tile">
               <Collage itemIds={o.itemIds} layout={o.layout} width={171} height={186} top={10} padX={8} />
               {o.photoId && <PhotoBadge id={o.photoId} />}
-              <button onClick={() => { removeFavorite(o.id); toast('Removed from favorites') }} aria-label="Remove from favorites" className="absolute top-2 right-2 flex h-8 w-8 items-center justify-center rounded-full bg-bg">
+              {o.isFavorite && <button onClick={() => { removeFavorite(o.id); toast('Removed from favorites') }} aria-label="Remove from favorites" className="absolute top-2 right-2 flex h-8 w-8 items-center justify-center rounded-full bg-bg">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" /></svg>
-              </button>
+              </button>}
             </div>
             <div className="flex border-t border-border text-[14px] font-semibold">
               <button onClick={() => edit(o)} className="flex-1 py-2.5">Edit</button>
@@ -367,7 +369,7 @@ export function FavoritesGrid() {
           </div>
         ))}
       </div>
-      <button onClick={build} className="flex h-11 items-center justify-center rounded-full border-[1.2px] border-dashed border-accent text-[14px] font-medium text-text/70">+ Build a new outfit</button>
+      {!itemId && <button onClick={build} className="flex h-11 items-center justify-center rounded-full border-[1.2px] border-dashed border-accent text-[14px] font-medium text-text/70">+ Build a new outfit</button>}
     </>
   )
 }

@@ -69,6 +69,39 @@ export function autoLayout(items: Item[]): Placed[] {
   })
   return out
 }
+/** Photo shapes (width ÷ height), so a collage can center on what you actually see, not the square boxes around each photo. */
+const aspects = new Map<string, number>()
+export function useAspects(items: Item[]) {
+  const [v, bump] = useState(0)
+  const ids = items.map((i) => i.imageId).filter((id): id is string => !!id && !aspects.has(id))
+  const key = ids.join(',')
+  useEffect(() => {
+    let live = true
+    ids.forEach((id) => ensureImageUrl(id).then((u) => {
+      if (!u) return
+      const img = new Image()
+      img.onload = () => { if (img.naturalWidth && img.naturalHeight) aspects.set(id, img.naturalWidth / img.naturalHeight); if (live) bump((n) => n + 1) }
+      img.src = u
+    }))
+    return () => { live = false }
+  }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
+  return v
+}
+/** Moves an arrangement so the photos sit in the middle of a w × h area (leaving `top`/`bottom` room for buttons). */
+export function centerLayout(pl: Placed[], items: Item[], w: number, h: number, top = 0, bottom = 0): Placed[] {
+  if (!pl.length) return pl
+  const vis = pl.map((p) => visible(p, items.find((i) => i.id === p.itemId)))
+  const x0 = Math.min(...vis.map((v) => v.x0)), y0 = Math.min(...vis.map((v) => v.y0))
+  const x1 = Math.max(...vis.map((v) => v.x1)), y1 = Math.max(...vis.map((v) => v.y1))
+  const dx = (w - (x1 - x0)) / 2 - x0, dy = top + (h - top - bottom - (y1 - y0)) / 2 - y0
+  return pl.map((p) => ({ ...p, x: p.x + dx, y: p.y + dy }))
+}
+/** The part of a placed piece's square that the photo really fills. */
+function visible(p: Placed, it?: Item) {
+  const a = it?.imageId ? aspects.get(it.imageId) ?? 1 : 1
+  const w = a >= 1 ? p.s : p.s * a, h = a >= 1 ? p.s / a : p.s
+  return { x0: p.x + (p.s - w) / 2, y0: p.y + (p.s - h) / 2, x1: p.x + (p.s + w) / 2, y1: p.y + (p.s + h) / 2 }
+}
 /**
  * Outfit collage that fits any arrangement (auto or saved from the Canvas) into a box,
  * keeping the arrangement's proportions and centering it.
@@ -78,9 +111,12 @@ export function Collage({ itemIds, layout, scale = 1, width = 300, height = 290,
   const items = itemIds.map((id) => state.items.find((i) => i.id === id)).filter(Boolean) as Item[]
   const saved = layout?.filter((p) => items.some((i) => i.id === p.itemId)) ?? []
   const pl = [...saved, ...autoLayout(items.filter((i) => !saved.some((p) => p.itemId === i.id)))]
+  useAspects(items)
   if (!pl.length) return null
-  const x0 = Math.min(...pl.map((p) => p.x)), y0 = Math.min(...pl.map((p) => p.y))
-  const x1 = Math.max(...pl.map((p) => p.x + p.s)), y1 = Math.max(...pl.map((p) => p.y + p.s))
+  // Center the outfit on the photos themselves (a tall pair of leggings leaves empty space beside it in its square)
+  const vis = pl.map((p) => visible(p, items.find((i) => i.id === p.itemId)))
+  const x0 = Math.min(...vis.map((v) => v.x0)), y0 = Math.min(...vis.map((v) => v.y0))
+  const x1 = Math.max(...vis.map((v) => v.x1)), y1 = Math.max(...vis.map((v) => v.y1))
   const boxW = width - padX * 2, boxH = height - top
   const k = Math.min(boxW / (x1 - x0), boxH / (y1 - y0), 1.4) * scale
   const offX = (width - (x1 - x0) * k) / 2, offY = top + (boxH - (y1 - y0) * k) / 2
