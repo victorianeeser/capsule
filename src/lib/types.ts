@@ -1,8 +1,8 @@
 import type { GarmentKind } from '../ui'
 
-export type Category = 'top' | 'sweater' | 'bottom' | 'dress' | 'outerwear' | 'shoes'
+export type Category = 'top' | 'bottom' | 'athletic' | 'outerwear' | 'shoes'
 /** Single source of truth for category order across the app. */
-export const CATEGORIES: Category[] = ['top', 'sweater', 'bottom', 'dress', 'outerwear', 'shoes']
+export const CATEGORIES: Category[] = ['top', 'bottom', 'athletic', 'outerwear', 'shoes']
 export type Warmth = 'light' | 'mid' | 'warm'
 export type DressLevel = 'casual' | 'work' | 'going-out' | 'athletic'
 export type Context = 'work' | 'weekend' | 'both'
@@ -71,10 +71,10 @@ export interface Profile {
 }
 
 /** In-progress outfit while moving through Add outfit → Canvas → Details. */
-export interface Draft { date: string; itemIds: string[]; layout?: Placed[]; occasion?: string; note?: string; editingId?: string; reason?: string; suggested?: boolean; favoriteId?: string; forOutfits?: boolean /* started from Closet → Outfits: save as a reusable outfit, no date needed */; outfitId?: string /* editing this saved outfit */ }
+export interface Draft { date: string; itemIds: string[]; layout?: Placed[]; occasion?: string; note?: string; editingId?: string; reason?: string; suggested?: boolean; favoriteId?: string; forOutfits?: boolean /* started from Closet → Outfits: save as a reusable outfit, no date needed */; outfitId?: string /* editing this saved outfit */; returnTo?: string /* where Save goes back to (e.g. Plan your work week) */ }
 
 export interface State {
-  version: 1
+  version: number         // 2 = Athletic category (2026-12-06)
   profile: Profile
   items: Item[]
   outfits: Outfit[]
@@ -88,8 +88,8 @@ export interface State {
   skipped: string[]       // dates marked "No outfit needed"
 }
 
-export const CATEGORY_LABEL: Record<Category, string> = { top: 'Tops', sweater: 'Sweaters', bottom: 'Bottoms', dress: 'Dresses', outerwear: 'Outerwear', shoes: 'Shoes' }
-export const CATEGORY_ONE: Record<Category, string> = { top: 'Top', sweater: 'Sweater', bottom: 'Bottom', dress: 'Dress', outerwear: 'Outerwear', shoes: 'Shoes' }
+export const CATEGORY_LABEL: Record<Category, string> = { top: 'Tops', bottom: 'Bottoms', athletic: 'Athletic', outerwear: 'Outerwear', shoes: 'Shoes' }
+export const CATEGORY_ONE: Record<Category, string> = { top: 'Top', bottom: 'Bottom', athletic: 'Athletic', outerwear: 'Outerwear', shoes: 'Shoes' }
 export const DRESS_LABEL: Record<DressLevel, string> = { casual: 'Casual', work: 'Work', 'going-out': 'Going out', athletic: 'Athletic' }
 export const WARMTH_LABEL: Record<Warmth, string> = { light: 'Light', mid: 'Mid', warm: 'Warm' }
 export const CONTEXT_LABEL: Record<Context, string> = { work: 'Work', weekend: 'Weekend', both: 'Both' }
@@ -104,24 +104,28 @@ export const SIZES_FOR = (c: Category): string[] => (c === 'shoes' ? ['8', '9', 
 export const NUMBER_SIZES_FOR = (c: Category): string[] => (c === 'bottom' ? ['0', '2', '4', '6'] : [])
 /** Types within each category, lightest → heaviest. Closet → Sort by Color walks them in this order inside each color. */
 export const KINDS: Record<Category, string[]> = {
-  top: ['Tank', 'Short sleeve', 'Long sleeve'],
-  sweater: ['Vest', 'Cardigan', 'Crewneck', 'Hoodie', 'Turtleneck'],
-  bottom: ['Shorts', 'Skirt', 'Leggings', 'Pants', 'Jeans', 'Sweatpants'],
-  dress: ['Mini', 'Midi', 'Maxi'],
+  top: ['Tank', 'Short sleeve', 'Long sleeve', 'Sweater'],
+  bottom: ['Skirt', 'Pants', 'Jeans'],
+  athletic: ['Tank', 'Short sleeve', 'Long sleeve', 'Shorts', 'Leggings', 'Sweatpants'],
   outerwear: ['Vest', 'Blazer', 'Jacket', 'Coat', 'Puffer'],
   shoes: ['Sandals', 'Flats', 'Sneakers', 'Heels', 'Boots'],
 }
 /** Words in a piece's name that give away its type, for pieces you haven't picked one for. */
 const KIND_WORDS: Record<Category, [RegExp, string][]> = {
-  top: [[/tank|cami|halter|tube/, 'Tank'], [/long ?sleeve|button|blouse|shirt jacket|oxford|henley/, 'Long sleeve'], [/tee|t-shirt|short ?sleeve|polo|baby tee/, 'Short sleeve']],
-  sweater: [[/vest/, 'Vest'], [/cardi/, 'Cardigan'], [/hood|zip/, 'Hoodie'], [/turtle|mock/, 'Turtleneck'], [/crew|pullover|sweatshirt/, 'Crewneck']],
-  bottom: [[/sweat|jogger/, 'Sweatpants'], [/legging|bike short/, 'Leggings'], [/short/, 'Shorts'], [/skirt|skort/, 'Skirt'], [/jean|denim/, 'Jeans'], [/pant|trouser|slack|chino|cargo/, 'Pants']],
-  dress: [[/maxi/, 'Maxi'], [/midi/, 'Midi'], [/mini/, 'Mini']],
+  top: [[/sweater|cardi|knit|crewneck|pullover|hood|turtle|sweatshirt/, 'Sweater'], [/tank|cami|halter|tube/, 'Tank'], [/long ?sleeve|button|blouse|shirt jacket|oxford|henley/, 'Long sleeve'], [/tee|t-shirt|short ?sleeve|polo|baby tee/, 'Short sleeve']],
+  bottom: [[/skirt|skort/, 'Skirt'], [/jean|denim/, 'Jeans'], [/pant|trouser|slack|chino|cargo/, 'Pants']],
+  athletic: [[/sweat|jogger/, 'Sweatpants'], [/legging|bike short/, 'Leggings'], [/short/, 'Shorts'], [/tank|bra|cami/, 'Tank'], [/long ?sleeve|quarter|zip/, 'Long sleeve'], [/tee|t-shirt|short ?sleeve/, 'Short sleeve']],
   outerwear: [[/puffer|parka|down/, 'Puffer'], [/coat|trench/, 'Coat'], [/blazer/, 'Blazer'], [/vest/, 'Vest'], [/jacket|bomber|shacket/, 'Jacket']],
   shoes: [[/sandal|slide|flip/, 'Sandals'], [/boot/, 'Boots'], [/heel|pump|stiletto/, 'Heels'], [/sneaker|trainer|runner/, 'Sneakers'], [/flat|loafer|ballet|mule/, 'Flats']],
 }
 /** The piece's type: the one you picked, else a guess from its name. */
 export const kindOf = (i: Item): string | undefined => i.kind ?? KIND_WORDS[i.category]?.find(([re]) => re.test(i.name.toLowerCase()))?.[1]
+/** Athletic types that are bottoms (the rest — Tank, Short sleeve, Long sleeve — are tops). */
+export const ATHLETIC_BOTTOMS = ['Shorts', 'Leggings', 'Sweatpants']
+export type Slot = 'top' | 'bottom' | 'outerwear' | 'shoes'
+/** Where a piece goes in an outfit: Athletic pieces are a top or a bottom depending on their type. */
+export const slotOf = (i: Item): Slot => (i.category === 'athletic' ? (ATHLETIC_BOTTOMS.includes(kindOf(i) ?? '') ? 'bottom' : 'top') : i.category)
+export const isSweater = (i: Item) => i.category === 'top' && kindOf(i) === 'Sweater'
 /** How the closet is arranged by color: white first, the light neutrals, then the rainbow in the same order as the swatches (red → orange → yellow → green → blue → purple), then dark neutrals. */
 export const CLOSET_COLOR_ORDER = COLORS
 export const colorText = (i: Item) => i.colors.join(' & ')
@@ -138,7 +142,7 @@ export const countPieces = (items: Item[]) => items.reduce((n, i) => n + Math.ma
 export const ACTIVITIES: Activity[] = ['Brunch', 'Errands', 'Going out', 'Gym', 'Lounging', 'Game day']
 
 /** Fallback silhouette for items without a photo. */
-export const KIND_FOR: Record<Category, GarmentKind> = { top: 'top', sweater: 'knit', bottom: 'bottom', dress: 'dress', outerwear: 'outerwear', shoes: 'shoes' }
+export const KIND_FOR: Record<Slot, GarmentKind> = { top: 'top', bottom: 'bottom', outerwear: 'outerwear', shoes: 'shoes' }
 
 /** Older saved items had a single dressLevel / color — upgrade them on load. */
 export function migrateItem(i: Item & { dressLevel?: DressLevel; color?: string }): Item {
@@ -147,10 +151,32 @@ export function migrateItem(i: Item & { dressLevel?: DressLevel; color?: string 
     ...rest,
     // The Lounge category was removed (2026-12-01): those pieces become Bottoms — retag them if needed.
     // Accessories were removed too (2026-12-01): those pieces become Tops — retag them if needed.
-    category: (rest.category as string) === 'lounge' ? 'bottom' : (rest.category as string) === 'accessory' ? 'top' : rest.category,
+    // Dresses were removed too (2026-12-06): those pieces become Tops.
+    // Sweaters became a type of Top (2026-12-06): Top · Sweater.
+    category: (rest.category as string) === 'lounge' ? 'bottom' : ['accessory', 'dress', 'sweater'].includes(rest.category as string) ? 'top' : rest.category,
+    kind: (rest.category as string) === 'sweater' ? 'Sweater' : rest.kind,
     dressLevels: Array.isArray(i.dressLevels) && i.dressLevels.length ? i.dressLevels : [dressLevel ?? 'casual'],
     // "Denim" used to be a color: it becomes Blue + the Denim material. "Mustard" was removed (2026-12-01): it becomes Gold.
     colors: (Array.isArray(i.colors) ? i.colors : color ? [color] : []).map((c) => (c === 'Denim' ? 'Blue' : c === 'Mustard' ? 'Gold' : c)).filter((c, n, a) => a.indexOf(c) === n),
     materials: i.materials ?? ((Array.isArray(i.colors) ? i.colors : [color]).includes('Denim') ? ['Denim'] : undefined),
   }
+}
+
+/**
+ * One-time move (state version 2, 2026-12-06): Athletic became its own category. Tops and bottoms tagged dress level
+ * Athletic, plus shorts, leggings and sweatpants, move to Athletic (keeping their type). Sweaters stay Tops.
+ */
+export function moveToAthletic(i: Item): Item {
+  const n = i.name.toLowerCase()
+  if (i.category === 'bottom') {
+    const k = i.kind && ATHLETIC_BOTTOMS.includes(i.kind) ? i.kind : i.kind ? undefined
+      : /sweat|jogger/.test(n) ? 'Sweatpants' : /legging|bike short/.test(n) ? 'Leggings' : /short/.test(n) ? 'Shorts' : undefined
+    if (k) return { ...i, category: 'athletic', kind: k }
+    if (i.dressLevels.includes('athletic') && !['Jeans', 'Skirt'].includes(kindOf(i) ?? '')) return { ...i, category: 'athletic', kind: undefined }
+  }
+  if (i.category === 'top' && i.dressLevels.includes('athletic')) {
+    const k = kindOf(i)
+    if (k !== 'Sweater') return { ...i, category: 'athletic', kind: k }
+  }
+  return i
 }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ensureImageUrl, imageUrl, loadImage, onImageChange } from './lib/db'
 import { dominantColor } from './lib/color'
-import { KIND_FOR, type Item, type Placed } from './lib/types'
+import { KIND_FOR, isSweater, slotOf, type Item, type Placed } from './lib/types'
 import { Garment, Icon } from './ui'
 import { Link } from 'react-router'
 import { useStore } from './lib/store'
@@ -34,7 +34,7 @@ export function ItemImage({ item, size, className = '' }: { item: Item; size: nu
       </span>
     )
   }
-  return <Garment kind={item.demoKind ?? KIND_FOR[item.category]} size={size} className={className} />
+  return <Garment kind={item.demoKind ?? KIND_FOR[slotOf(item)]} size={size} className={className} />
 }
 
 /**
@@ -53,13 +53,19 @@ const CLOTHES: Record<number, Slot[]> = {
 }
 /** Where the shoe pair sits for each number of clothing pieces (second shoe = flipped copy just below). */
 const SHOES: Record<number, Slot> = { 0: [60, 40, 140], 1: [205, 140, 100], 2: [40, 190, 100], 3: [25, 180, 95], 4: [25, 170, 95] }
-const ORDER = ['outerwear', 'sweater', 'top', 'dress', 'bottom']
+// outer layer, then sweaters, then other tops, then bottoms
+const layerOf = (i: Item) => (slotOf(i) === 'outerwear' ? 0 : isSweater(i) ? 1 : slotOf(i) === 'top' ? 2 : 3)
+const BOTTOM_SCALE = 1.5
 export function autoLayout(items: Item[]): Placed[] {
   const shoes = items.filter((i) => i.category === 'shoes')
-  const clothes = items.filter((i) => i.category !== 'shoes').sort((a, b) => ORDER.indexOf(a.category) - ORDER.indexOf(b.category)).slice(0, 5)
+  const clothes = items.filter((i) => i.category !== 'shoes').sort((a, b) => layerOf(a) - layerOf(b)).slice(0, 5)
   const slots = CLOTHES[Math.min(clothes.length, 4)]
   const out: Placed[] = clothes.map((it, i) => {
     const [x, y, s] = slots[i] ?? [200 + (i - 4) * 30, 10, 60] // a fifth piece tucks in top-right
+    // Bottoms are tall and narrow, so in a square the same size as a top they look tiny (jeans as long as a tee).
+    // Give them a bigger square — same center across, same top edge — so legs come in at a believable length.
+    // (Photos only: the demo silhouettes are already drawn full-size.)
+    if (slotOf(it) === 'bottom' && it.imageId) { const big = Math.round(s * BOTTOM_SCALE); return { itemId: it.id, key: `${it.id}-a`, x: x - (big - s) / 2, y, s: big } }
     return { itemId: it.id, key: `${it.id}-a`, x, y, s }
   })
   shoes.slice(0, 1).forEach((it) => {
@@ -97,7 +103,7 @@ export function centerLayout(pl: Placed[], items: Item[], w: number, h: number, 
   return pl.map((p) => ({ ...p, x: p.x + dx, y: p.y + dy }))
 }
 /** The part of a placed piece's square that the photo really fills. */
-function visible(p: Placed, it?: Item) {
+export function visible(p: Placed, it?: Item) {
   const a = it?.imageId ? aspects.get(it.imageId) ?? 1 : 1
   const w = a >= 1 ? p.s : p.s * a, h = a >= 1 ? p.s / a : p.s
   return { x0: p.x + (p.s - w) / 2, y0: p.y + (p.s - h) / 2, x1: p.x + (p.s + w) / 2, y1: p.y + (p.s + h) / 2 }

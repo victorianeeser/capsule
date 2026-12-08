@@ -5,6 +5,7 @@ import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
 import { searchCity, type Place } from '../lib/weather'
 import { PhotoPicker, QueueBanner, ItemImage } from '../components'
+import { ScanCard } from './Closet'
 import type { DayType } from '../lib/types'
 
 function Step({ n }: { n: number }) {
@@ -129,6 +130,7 @@ export function FirstPieces() {
         <Step n={3} />
         <Header eyebrow="Set up" title="Start with your 15 favorite pieces" body="Not your whole closet — just what you reach for most. Add the rest anytime." />
         <QueueBanner />
+        <ScanCard to="/closet/scan?from=onboarding" />
         <PhotoPicker onFiles={onFiles} className="w-full">
           <Card className="flex flex-col gap-1.5"><span className="flex items-center gap-2.5 text-[17px] font-semibold"><Icon name="camera" />Upload photos</span><Body>Pick many at once from your camera roll. We remove the backgrounds.</Body></Card>
         </PhotoPicker>

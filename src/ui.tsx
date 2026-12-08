@@ -27,6 +27,7 @@ const ICONS: Record<string, string> = {
   shirt: 'M8.5 4L4.5 6 2.5 10l3 1.5L7 10v10h10V10l1.5 1.5 3-1.5-2-4-4-2c-.5 1.4-1.9 2.3-3.5 2.3S9 5.4 8.5 4z',
   outfit: 'M9.5 2.5L6.5 3.8 5 6.6l2.2 1L8 6.8V11h8V6.8l.8.8L19 6.6l-1.5-2.8-3-1.3c-.4.9-1.4 1.5-2.5 1.5s-2.1-.6-2.5-1.5z M8 13h8l.6 8.5h-3.1L12 16.2l-1.5 5.3H7.4z',
   chart: 'M4 20h16 M7 16.5v-5 M12 16.5v-10 M17 16.5v-7',
+  refresh: 'M19.5 12a7.5 7.5 0 1 1-2.2-5.3 M19.5 4.5v4.2h-4.2',
 }
 
 export function Icon({ name, size = 22, className = '', strokeWidth = 1.6 }: { name: keyof typeof ICONS | string; size?: number; className?: string; strokeWidth?: number }) {
@@ -202,11 +203,11 @@ export function ListRow({ title, detail, to }: { title: string; detail?: string;
   return to ? <Link to={to} className={cls}>{inner}</Link> : <div className={cls}>{inner}</div>
 }
 
-export function BackBar({ label = 'Back', right, onRight }: { label?: string; right?: string; onRight?: () => void }) {
+export function BackBar({ label = 'Back', right, onRight, onBack }: { label?: string; right?: string; onRight?: () => void; onBack?: () => void }) {
   const nav = useNavigate()
   return (
     <div className="flex items-center justify-between py-1">
-      <button onClick={() => nav(-1)} className="flex items-center gap-1 text-[15px] font-medium">
+      <button onClick={onBack ?? (() => nav(-1))} className="flex items-center gap-1 text-[15px] font-medium">
         <Icon name="back" />
         {label}
       </button>

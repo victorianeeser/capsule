@@ -227,7 +227,7 @@ export function SearchResult() {
   )
 }
 
-const GOES_WITH: Record<Category, Category[]> = { top: ['bottom', 'shoes', 'outerwear'], sweater: ['bottom', 'shoes', 'outerwear'], bottom: ['top', 'sweater', 'shoes', 'outerwear'], dress: ['outerwear', 'shoes'], outerwear: ['top', 'sweater', 'bottom', 'dress'], shoes: ['bottom', 'dress', 'top'] }
+const GOES_WITH: Record<Category, Category[]> = { top: ['bottom', 'athletic', 'shoes', 'outerwear'], bottom: ['top', 'athletic', 'shoes', 'outerwear'], athletic: ['athletic', 'top', 'bottom', 'shoes', 'outerwear'], outerwear: ['top', 'bottom', 'athletic'], shoes: ['bottom', 'top', 'athletic'] }
 
 export function WouldThisGo() {
   const { state, addPhotos, addWish } = useStore()

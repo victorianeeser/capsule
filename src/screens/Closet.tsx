@@ -3,18 +3,23 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { BackBar, Body, Button, Card, Chip, Eyebrow, FabButton, Header, Heading, Icon, ListRow, ProgressBar, Screen, ScrollPanel, Title, Toggle } from '../ui'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
-import { CATEGORIES, CATEGORY_LABEL, CATEGORY_ONE, CLOSET_COLOR_ORDER, COLORS, KINDS, kindOf, DELICATE_MATERIALS, MATERIALS, SWATCH, CONTEXT_LABEL, DRESS_LABEL, NUMBER_SIZES_FOR, SIZES_FOR, WARMTH_LABEL, colorText, countPieces, type Category, type Context, type DressLevel, type Item, type Warmth } from '../lib/types'
+import { slotOf, CATEGORIES, CATEGORY_LABEL, CATEGORY_ONE, CLOSET_COLOR_ORDER, COLORS, KINDS, kindOf, DELICATE_MATERIALS, MATERIALS, SWATCH, DRESS_LABEL, NUMBER_SIZES_FOR, SIZES_FOR, WARMTH_LABEL, colorText, countPieces, type Category, type DressLevel, type Item, type Warmth } from '../lib/types'
 import { wearStats } from '../lib/suggest'
 import { fmtMonthDay, relative } from '../lib/dates'
 import { Collage, Empty, ItemImage, PhotoPicker, QueueBanner, usePhotoSwatches } from '../components'
 import { colorAt, colorDistance, itemHex } from '../lib/color'
 import { FavoritesGrid } from './Home'
 
-const CATS: (Category | 'all')[] = ['all', ...CATEGORIES]
+// Shelves = categories (Tops, Bottoms, Athletic, Outerwear, Shoes).
+type Shelf = Category
+const SHELF_CATS: Shelf[] = CATEGORIES
+const SHELF_LABEL = CATEGORY_LABEL
+const shelfOf = (i: Item): Shelf => i.category
+const kindOrder = (c: Category) => KINDS[c]
 export const matches = (i: Item, q: string) => {
   const t = q.trim().toLowerCase()
   if (!t) return true
-  const hay = `${i.name} ${kindOf(i) ?? ''} ${i.brand ?? ''} ${i.colors.join(' ')} ${(i.tags ?? []).join(' ')} ${(i.materials ?? []).join(' ')} ${CATEGORY_ONE[i.category]} ${CATEGORY_LABEL[i.category]} ${i.dressLevels.map((l) => DRESS_LABEL[l]).join(' ')} ${WARMTH_LABEL[i.warmth]} ${CONTEXT_LABEL[i.context]} ${i.size ? `size ${i.size}` : ''} ${i.delicate ? 'delicate' : ''}`.toLowerCase()
+  const hay = `${i.name} ${kindOf(i) ?? ''} ${i.brand ?? ''} ${i.colors.join(' ')} ${(i.tags ?? []).join(' ')} ${(i.materials ?? []).join(' ')} ${CATEGORY_ONE[i.category]} ${CATEGORY_LABEL[i.category]} ${i.dressLevels.map((l) => DRESS_LABEL[l]).join(' ')} ${WARMTH_LABEL[i.warmth]} ${i.size ? `size ${i.size}` : ''} ${i.delicate ? 'delicate' : ''}`.toLowerCase()
   // Every word has to match somewhere — name, brand, colors, your tags (# optional), material, category, dress level…
   return t.replace(/#/g, ' ').split(/\s+/).filter(Boolean).every((w) => hay.includes(w.replace(/s$/, '')))
 }
@@ -25,7 +30,7 @@ interface Filters { colors: string[]; materials: string[]; levels: DressLevel[];
 const NO_FILTERS: Filters = { colors: [], materials: [], levels: [], warmth: [], sizes: [], tags: [] }
 /** Every tag used in the closet, A–Z. */
 /** Closet color view: bottoms get their own groups, in this order. */
-const BOTTOM_GROUPS: [string[], string][] = [[['Jeans'], 'Jeans'], [['Shorts', 'Leggings'], 'Athletic'], [['Sweatpants'], 'Sweats'], [['Pants'], 'Pants'], [['Skirt'], 'Skirts']]
+const BOTTOM_GROUPS: [string[], string][] = [[['Jeans', 'Skirt'], 'Bottoms'], [['Pants'], 'Pants']]
 const rank = (order: string[], v?: string) => { const n = v ? order.indexOf(v) : -1; return n < 0 ? order.length : n }
 export const allTags = (items: Item[]) => [...new Set(items.flatMap((i) => i.tags ?? []))].sort((a, b) => a.localeCompare(b))
 
@@ -34,49 +39,9 @@ export function Closet() {
   const [params, setParams] = useSearchParams()
   const view = params.get('view') === 'outfits' ? 'outfits' : 'pieces'
   const favCount = state.outfits.filter((o) => o.isFavorite && o.itemIds.length).length
-  const [cat, setCat] = useState<Category | 'all'>('all')
-  const [q, setQ] = useState('')
-  const [open, setOpen] = useState(false)
-  const [sort, setSort] = useState<Sort>('color')
-  const [f, setF] = useState<Filters>(NO_FILTERS)
-  const stats = useMemo(() => wearStats(state), [state])
   const active = state.items.filter((i) => i.status === 'active')
-  const any = <T,>(sel: T[], vals: T[]) => !sel.length || vals.some((v) => sel.includes(v))
-  const items = active
-    .filter((i) => (cat === 'all' || i.category === cat) && matches(i, q) && any(f.colors, i.colors) && any(f.levels, i.dressLevels) && any(f.warmth, [i.warmth]) && any(f.sizes, i.size ? [i.size] : []) && any(f.tags, i.tags ?? []) && any(f.materials, i.materials ?? []))
-    .sort((a, b) => {
-      const worn = (x: Item) => stats.get(x.id)?.times ?? 0
-      switch (sort) {
-        case 'oldest': return a.createdAt.localeCompare(b.createdAt)
-        case 'most': return worn(b) - worn(a)
-        case 'least': return worn(a) - worn(b)
-        // By color: white first, then within each color lightest type → heaviest (Tank → Long sleeve, Shorts → Sweatpants)
-        case 'color': return rank(CLOSET_COLOR_ORDER, a.colors[0]) - rank(CLOSET_COLOR_ORDER, b.colors[0]) || rank(KINDS[a.category], kindOf(a)) - rank(KINDS[b.category], kindOf(b)) || a.name.localeCompare(b.name)
-        case 'name': return a.name.localeCompare(b.name)
-        default: return b.createdAt.localeCompare(a.createdAt)
-      }
-    })
-  // Sorted by color, the closet splits into sections — Tops, Sweaters, Bottoms… — each with a small label.
-  // Bottoms split further, by type (Jeans, then Shorts, Leggings, Sweats…), each group in color order.
-  const sections: [string | null, Item[]][] = sort === 'color' ? CATEGORIES.flatMap((c) => {
-    const inCat = items.filter((i) => i.category === c)
-    if (c !== 'bottom') return [[CATEGORY_LABEL[c], inCat] as [string, Item[]]]
-    return [...BOTTOM_GROUPS.map(([k, label]) => [label, inCat.filter((i) => k.includes(kindOf(i) ?? ''))] as [string, Item[]]),
-      ['Other bottoms', inCat.filter((i) => !BOTTOM_GROUPS.some(([k]) => k.includes(kindOf(i) ?? '')))] as [string, Item[]]]
-  }).filter(([, l]) => l.length) : [[null, items]]
   const untagged = state.items.filter((i) => !i.tagged).length
   const toAudit = active.filter((i) => !state.auditDone.includes(i.id)).length
-  const nFilters = f.colors.length + f.levels.length + f.warmth.length + f.sizes.length + f.tags.length + f.materials.length
-  const usedTags = allTags(active)
-  const usedMaterials = MATERIALS.filter((m) => active.some((i) => i.materials?.includes(m)))
-  const usedSizes = [...new Set(active.filter((i) => cat === 'all' || i.category === cat).map((i) => i.size).filter(Boolean) as string[])]
-  const flip = <K extends keyof Filters>(k: K, v: Filters[K][number]) => setF((x) => ({ ...x, [k]: (x[k] as string[]).includes(v) ? (x[k] as string[]).filter((y) => y !== v) : [...x[k], v] }))
-  const row = <K extends keyof Filters>(label: string, k: K, opts: [Filters[K][number], string][]) => opts.length > 0 && (
-    <div className="flex flex-col gap-1.5">
-      <Eyebrow className="text-[11px]">{label}</Eyebrow>
-      <div className="flex flex-wrap gap-2">{opts.map(([v, l]) => <Chip key={v} label={l} small selected={(f[k] as string[]).includes(v)} onClick={() => flip(k, v)} />)}</div>
-    </div>
-  )
   return (
     <Screen tabs fab={view === 'pieces' && <FabButton label="Add items" to="/closet/add" />}>
       <div className="flex flex-col gap-3.5">
@@ -91,10 +56,94 @@ export function Closet() {
         </div>
         {view === 'outfits' ? <FavoritesGrid /> : (
           <>
-        <QueueBanner />
-        {untagged > 0 && (
-          <Link to="/closet/tag" className="flex items-center gap-2 rounded-md bg-primary px-3.5 py-3 text-[14px] font-medium text-cloud"><span className="flex-1">{untagged} {untagged === 1 ? 'piece needs' : 'pieces need'} tags</span><Icon name="chev" size={20} /></Link>
+            <QueueBanner />
+            {untagged > 0 && (
+              <Link to="/closet/tag" className="flex items-center gap-2 rounded-md bg-primary px-3.5 py-3 text-[14px] font-medium text-cloud"><span className="flex-1">{untagged} {untagged === 1 ? 'piece needs' : 'pieces need'} tags</span><Icon name="chev" size={20} /></Link>
+            )}
+            <ClosetBrowser below={toAudit > 0 && (
+              <Link to="/closet/audit" className="flex items-center gap-2 rounded-md bg-soft px-3.5 py-3 text-[14px] font-medium"><span className="flex-1">Closet audit · {toAudit} to review</span><Icon name="chev" size={20} /></Link>
+            )} />
+          </>
         )}
+      </div>
+    </Screen>
+  )
+}
+
+/**
+ * The closet's pieces: search, Filter & sort, category chips, your tags and the color shelves.
+ * Used by Closet (tap a piece → its page) and by Add outfit (`pick`: tap to select, with a check in the corner;
+ * `favorites`: a Favorites chip right after All that shows that content instead).
+ */
+export function ClosetBrowser({ pick, favorites, below }: { pick?: { selected: string[]; onToggle: (id: string) => void }; favorites?: React.ReactNode; below?: React.ReactNode }) {
+  const { state } = useStore()
+  const [cat, setCat] = useState<Shelf | 'all' | 'favorites'>('all')
+  const [q, setQ] = useState('')
+  const [open, setOpen] = useState(false)
+  const [sort, setSort] = useState<Sort>('color')
+  const [f, setF] = useState<Filters>(NO_FILTERS)
+  const stats = useMemo(() => wearStats(state), [state])
+  const active = state.items.filter((i) => i.status === 'active' && (!pick || i.tagged))
+  const any = <T,>(sel: T[], vals: T[]) => !sel.length || vals.some((v) => sel.includes(v))
+  const items = active
+    .filter((i) => (cat === 'all' || shelfOf(i) === cat) && matches(i, q) && any(f.colors, i.colors) && any(f.levels, i.dressLevels) && any(f.warmth, [i.warmth]) && any(f.sizes, i.size ? [i.size] : []) && any(f.tags, i.tags ?? []) && any(f.materials, i.materials ?? []))
+    .sort((a, b) => {
+      const worn = (x: Item) => stats.get(x.id)?.times ?? 0
+      switch (sort) {
+        case 'oldest': return a.createdAt.localeCompare(b.createdAt)
+        case 'most': return worn(b) - worn(a)
+        case 'least': return worn(a) - worn(b)
+        // By color: white first, then within each color lightest type → heaviest (Tank → Long sleeve, Shorts → Sweatpants)
+        case 'color': return rank(CLOSET_COLOR_ORDER, a.colors[0]) - rank(CLOSET_COLOR_ORDER, b.colors[0]) || rank(kindOrder(a.category), kindOf(a)) - rank(kindOrder(b.category), kindOf(b)) || a.name.localeCompare(b.name)
+        case 'name': return a.name.localeCompare(b.name)
+        default: return b.createdAt.localeCompare(a.createdAt)
+      }
+    })
+  // Sorted by color, the closet splits into sections — Tops (with sweaters), Bottoms, Athletic… — each with a small label.
+  // Bottoms split further, by type (Jeans + Skirts, then Pants…), each group in color order.
+  type Section = [string | null, Item[], Shelf | null]
+  const sections: Section[] = sort === 'color' ? SHELF_CATS.flatMap((c): Section[] => {
+    const inCat = items.filter((i) => shelfOf(i) === c)
+    // Athletic: tops first, then bottoms, each in color order
+    if (c === 'athletic') return cat === 'athletic' ? [['Athletic tops', inCat.filter((i) => slotOf(i) === 'top'), c], ['Athletic bottoms', inCat.filter((i) => slotOf(i) === 'bottom'), c]]
+      : [[SHELF_LABEL[c], [...inCat.filter((i) => slotOf(i) === 'top'), ...inCat.filter((i) => slotOf(i) === 'bottom')], c]]
+    if (c !== 'bottom') return [[SHELF_LABEL[c], inCat, c]]
+    return [...BOTTOM_GROUPS.map(([k, label]): Section => [label, inCat.filter((i) => k.includes(kindOf(i) ?? '')), c]),
+      ['Other bottoms', inCat.filter((i) => !BOTTOM_GROUPS.some(([k]) => k.includes(kindOf(i) ?? ''))), c]]
+  }).filter(([, l]) => l.length) : [[null, items, null]]
+  // All pieces, sorted by color: each category is a two-row shelf that scrolls sideways; See all opens its full grid.
+  const shelves = sort === 'color' && cat === 'all' && !q.trim()
+  const seeAll = (c: Shelf) => { setCat(c); window.scrollTo({ top: 0 }) }
+  const tile = (it: Item) => {
+    const on = pick?.selected.includes(it.id)
+    const inner = (
+      <>
+        <span className="relative flex aspect-square items-center justify-center rounded-md bg-tile">
+          <ItemImage item={it} size={86} />
+          {pick ? <span className={`absolute top-1 right-1 flex h-6 w-6 items-center justify-center rounded-full border-[1.5px] ${on ? 'border-primary bg-primary text-cloud' : 'border-accent bg-bg/60'}`}>{on && <Icon name="check" size={15} strokeWidth={2.4} />}</span>
+            : (it.quantity ?? 1) > 1 && <span className="absolute top-1.5 right-1.5 rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-semibold text-cloud">×{it.quantity}</span>}
+        </span>
+        <span className="truncate text-left text-[12px] font-medium leading-tight">{it.tagged ? it.name : 'Needs tags'}</span>
+      </>
+    )
+    return pick
+      ? <button key={it.id} onClick={() => pick.onToggle(it.id)} aria-pressed={on} className="flex w-full min-w-0 flex-col gap-1.5">{inner}</button>
+      : <Link key={it.id} to={`/closet/item/${it.id}`} className="flex min-w-0 flex-col gap-1.5">{inner}</Link>
+  }
+  const nFilters = f.colors.length + f.levels.length + f.warmth.length + f.sizes.length + f.tags.length + f.materials.length
+  const usedTags = allTags(active)
+  const usedMaterials = MATERIALS.filter((m) => active.some((i) => i.materials?.includes(m)))
+  const usedSizes = [...new Set(active.filter((i) => cat === 'all' || shelfOf(i) === cat).map((i) => i.size).filter(Boolean) as string[])]
+  const flip = <K extends keyof Filters>(k: K, v: Filters[K][number]) => setF((x) => ({ ...x, [k]: (x[k] as string[]).includes(v) ? (x[k] as string[]).filter((y) => y !== v) : [...x[k], v] }))
+  const row = <K extends keyof Filters>(label: string, k: K, opts: [Filters[K][number], string][]) => opts.length > 0 && (
+    <div className="flex flex-col gap-1.5">
+      <Eyebrow className="text-[11px]">{label}</Eyebrow>
+      <div className="flex flex-wrap gap-2">{opts.map(([v, l]) => <Chip key={v} label={l} small selected={(f[k] as string[]).includes(v)} onClick={() => flip(k, v)} />)}</div>
+    </div>
+  )
+  const chips: (Shelf | 'all' | 'favorites')[] = favorites ? ['all', 'favorites', ...SHELF_CATS] : ['all', ...SHELF_CATS]
+  return (
+          <>
         {active.length > 0 && (
           <>
             <div className="relative z-30">
@@ -135,47 +184,46 @@ export function Closet() {
               </>
             )}
             </div>
-            <div className="flex flex-wrap gap-1.5">
-              {CATS.map((c) => <Chip key={c} small label={c === 'all' ? 'All' : CATEGORY_LABEL[c]} selected={cat === c} onClick={() => setCat(c)} />)}
+            <div className="no-scrollbar -mx-5 flex gap-1.5 overflow-x-auto px-5 [&>*]:shrink-0">
+              {chips.map((c) => <Chip key={c} small label={c === 'all' ? 'All' : c === 'favorites' ? 'Favorites' : SHELF_LABEL[c]} selected={cat === c} onClick={() => setCat(c)} />)}
             </div>
             {usedTags.length > 0 && (
               <div className="-mt-1 flex flex-wrap gap-1.5" role="group" aria-label="Your tags">
                 {usedTags.map((t) => <Chip key={t} small label={`#${t}`} selected={f.tags.includes(t)} onClick={() => flip('tags', t)} />)}
               </div>
             )}
-            {toAudit > 0 && (
-              <Link to="/closet/audit" className="flex items-center gap-2 rounded-md bg-soft px-3.5 py-3 text-[14px] font-medium"><span className="flex-1">Closet audit · {toAudit} to review</span><Icon name="chev" size={20} /></Link>
-            )}
+            {below}
           </>
         )}
-        {active.length === 0 ? (
+        {cat === 'favorites' ? favorites : active.length === 0 ? (
           <Empty title="Your closet is empty" body="Start with your 15 favorite pieces — upload a few photos at once." action={<Button to="/closet/add">Add pieces</Button>} />
         ) : items.length === 0 ? (
           <p className="py-6 text-center text-[14px] text-text-muted">{q ? `Nothing matches “${q}”.` : 'Nothing matches these filters.'}</p>
         ) : (
-          <div className="flex flex-col gap-5">
-          {sections.map(([c, list]) => (
-          <section key={c ?? 'all'} className="flex flex-col gap-2">
-            {c && <Eyebrow className="text-[11px]">{c} · {countPieces(list)}</Eyebrow>}
-          <div className="grid grid-cols-3 gap-x-3 gap-y-3.5">
-            {list.map((it) => (
-              <Link key={it.id} to={`/closet/item/${it.id}`} className="flex flex-col gap-1.5">
-                <span className="relative flex aspect-square items-center justify-center rounded-md bg-tile">
-                  <ItemImage item={it} size={86} />
-                  {(it.quantity ?? 1) > 1 && <span className="absolute top-1.5 right-1.5 rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-semibold text-cloud">×{it.quantity}</span>}
-                </span>
-                <span className="text-[12px] font-medium leading-tight">{it.tagged ? it.name : 'Needs tags'}</span>
-              </Link>
-            ))}
+          <div className="flex flex-col gap-3">
+          {sections.map(([c, list, catOf]) => shelves && catOf ? (
+          <section key={c} className="flex flex-col gap-2.5 rounded-lg bg-surface p-3.5">
+            <button onClick={() => seeAll(catOf)} className="press flex items-baseline justify-between text-left">
+              <span className="flex items-baseline gap-2"><Heading size={20}>{c}</Heading><span className="text-[13px] text-text-muted">{countPieces(list)}</span></span>
+              <span className="flex items-center text-[13px] font-semibold text-brown">See all<Icon name="chev" size={16} /></span>
+            </button>
+            {/* Two rows that scroll sideways — six pieces in view, in color order */}
+            <div className={`no-scrollbar -mx-3.5 grid snap-x auto-cols-[calc((100%-1.5rem)/3.2)] grid-flow-col gap-x-3 gap-y-3.5 overflow-x-auto scroll-px-3.5 px-3.5 ${list.length > 3 ? 'grid-rows-2' : 'grid-rows-1'}`}>
+              {list.map((it) => <div key={it.id} className="snap-start">{tile(it)}</div>)}
+            </div>
+          </section>
+          ) : (
+          <section key={c ?? 'all'} className={`flex flex-col gap-2.5 ${c ? 'rounded-lg bg-surface p-3.5' : ''}`}>
+            {c && <span className="flex items-baseline gap-2"><Heading size={20}>{c}</Heading><span className="text-[13px] text-text-muted">{countPieces(list)}</span></span>}
+          {/* Same card size as the All shelves (3.2 across), so pieces don't grow when you pick a category */}
+          <div className="grid grid-cols-[repeat(3,calc((100%-1.5rem)/3.2))] gap-x-3 gap-y-3.5">
+            {list.map(tile)}
           </div>
           </section>
           ))}
           </div>
         )}
           </>
-        )}
-      </div>
-    </Screen>
   )
 }
 
@@ -190,6 +238,7 @@ export function AddItems() {
         <BackBar />
         <Header title="Add to your closet" body="Add a lot at once — you can tag them later." />
         <QueueBanner />
+        <ScanCard to="/closet/scan" />
         <PhotoPicker onFiles={onFiles} className="w-full">
           <Card className="flex flex-col gap-1.5"><span className="flex items-center gap-2.5 text-[17px] font-semibold"><Icon name="camera" />Upload photos</span><Body>Pick as many as you like from your camera roll. We remove the backgrounds.</Body></Card>
         </PhotoPicker>
@@ -197,9 +246,19 @@ export function AddItems() {
           <Card className="flex flex-col gap-1.5"><span className="flex items-center gap-2.5 text-[17px] font-semibold"><Icon name="camera" />Take a photo</span><Body>Use your camera for one piece at a time.</Body></Card>
         </PhotoPicker>
         {untagged > 0 && <ListRow title={`Needs tags (${untagged})`} detail="Photos added but not tagged yet" to="/closet/tag" />}
-        <p className="rounded-md bg-soft p-3.5 text-[13px] leading-[1.4]">Tip: lay pieces flat on a plain surface for the cleanest cut-out. The first cut-out downloads a small model (about 40 MB) — after that it works offline.</p>
       </div>
     </Screen>
+  )
+}
+
+/** The quick start: one outfit photo → every piece in it lands in your closet (Scan an outfit). */
+export function ScanCard({ to }: { to: string }) {
+  return (
+    <Link to={to} className="press on-ink flex items-center gap-3 rounded-lg p-4">
+      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-cloud text-text"><Icon name="spark" /></span>
+      <span className="min-w-0 flex-1"><Heading size={17}>Scan an outfit photo</Heading><span className="block text-[13px] text-text/70">One photo adds every piece in it — no tagging</span></span>
+      <Icon name="chev" size={20} />
+    </Link>
   )
 }
 
@@ -219,12 +278,17 @@ export function TagItem() {
     const next = { ...it, ...p }
     if (p.category && next.kind && !KINDS[p.category].includes(next.kind)) next.kind = undefined
     if (p.category && next.size && ![...SIZES_FOR(p.category), ...NUMBER_SIZES_FOR(p.category)].includes(next.size)) next.size = undefined
+    // Athletic pieces are for the gym — tick the Athletic dress level so gym days can pick them
+    if (p.category === 'athletic' && !next.dressLevels.includes('athletic')) next.dressLevels = [...next.dressLevels, 'athletic']
     setDraft(next)
   }
   const pos = id ? null : `${queue.length} left to tag`
   const save = () => {
     const name = it.name === 'New piece' || !it.name.trim() ? `${colorText(it)} ${CATEGORY_ONE[it.category].toLowerCase()}`.trim().replace(/^./, (c) => c.toUpperCase()) : it.name
-    saveItem({ ...it, name, tagged: true })
+    // Type is required: keep the one you picked, or the one guessed from the name
+    const kind = it.kind ?? kindOf(it)
+    if (!kind) { toast('Pick a type first'); return }
+    saveItem({ ...it, name, kind, tagged: true })
     toast(id ? 'Changes saved' : 'Piece added to your closet')
     setDraft(null)
     if (id) nav(-1)
@@ -260,9 +324,9 @@ export function TagItem() {
                 className={`press rounded-full border px-1 py-2 text-[12px] font-medium ${it.category === v ? 'border-primary bg-primary text-cloud' : 'border-border bg-bg'}`}>{l}</button>
             ))}
           </div>
-          <Eyebrow className="mt-1.5 text-[11px]">Type · optional</Eyebrow>
+          <Eyebrow className="mt-1.5 text-[11px]">Type</Eyebrow>
           <div className="flex flex-wrap gap-2">
-            {KINDS[it.category].map((k) => <Chip key={k} label={k} small selected={kindOf(it) === k} onClick={() => set({ kind: it.kind === k ? undefined : k })} />)}
+            {KINDS[it.category].map((k) => <Chip key={k} label={k} small selected={kindOf(it) === k} onClick={() => set({ kind: k })} />)}
           </div>
         </div>
         <div className="rounded-lg bg-surface p-3.5"><ColorSwatches value={it.colors} onChange={(colors) => set({ colors })} /></div>
@@ -274,11 +338,20 @@ export function TagItem() {
             </div>
           </div>
         )}
+        <div className="flex flex-col gap-2 rounded-lg bg-surface p-3.5">
+          <Eyebrow className="text-[11px]">Dress level · pick all that fit</Eyebrow>
+          <div className="flex flex-wrap gap-2">
+            {(Object.entries(DRESS_LABEL) as [DressLevel, string][]).map(([v, l]) => {
+              const on = it.dressLevels.includes(v)
+              return <Chip key={v} label={l} small selected={on} onClick={() => { const next = on ? it.dressLevels.filter((x) => x !== v) : [...it.dressLevels, v]; if (next.length) set({ dressLevels: next }) }} />
+            })}
+          </div>
+        </div>
         {/* Everything else has sensible defaults — tucked away so the screen stays calm. */}
         <div className="flex flex-col rounded-lg bg-surface px-3.5">
         <button onClick={() => setMore(!more)} aria-expanded={more} className="press flex items-center justify-between gap-3 py-3 text-left">
           <span className="min-w-0"><span className="block text-[14px] font-medium">More details</span>
-            <span className="block truncate text-[12px] text-text-muted">{[...(it.materials ?? []), `${WARMTH_LABEL[it.warmth]} warmth`, it.dressLevels.map((l) => DRESS_LABEL[l]).join(' & '), `Worn for ${CONTEXT_LABEL[it.context].toLowerCase()}`, (it.quantity ?? 1) > 1 ? `×${it.quantity}` : '', ...(it.tags ?? []).map((t) => `#${t}`), it.delicate ? 'Delicate' : ''].filter(Boolean).join(' · ')}</span></span>
+            <span className="block truncate text-[12px] text-text-muted">{[...(it.materials ?? []), `${WARMTH_LABEL[it.warmth]} warmth`, (it.quantity ?? 1) > 1 ? `×${it.quantity}` : '', ...(it.tags ?? []).map((t) => `#${t}`), it.delicate ? 'Delicate' : ''].filter(Boolean).join(' · ')}</span></span>
           <span className={`shrink-0 transition-transform ${more ? 'rotate-90' : ''}`}><Icon name="chev" size={20} /></span>
         </button>
         {more && (
@@ -295,11 +368,6 @@ export function TagItem() {
               </div>
             </div>
             <DetailRow label="Warmth"><Segmented options={Object.entries(WARMTH_LABEL) as [Warmth, string][]} value={[it.warmth]} onChange={(v) => set({ warmth: v[0] })} /></DetailRow>
-            <DetailRow label="Worn for"><Segmented options={Object.entries(CONTEXT_LABEL) as [Context, string][]} value={[it.context]} onChange={(v) => set({ context: v[0] })} /></DetailRow>
-            <div className="flex flex-col gap-2 border-b border-border py-3.5">
-              <span className="text-[14px]">Dress level <span className="text-[12px] text-text-muted">· pick all that fit</span></span>
-              <Segmented multi full options={Object.entries(DRESS_LABEL) as [DressLevel, string][]} value={it.dressLevels} onChange={(v) => v.length && set({ dressLevels: v })} />
-            </div>
             <DetailRow label="How many you own">
               <div className="flex items-center gap-2">
                 <button aria-label="One fewer" onClick={() => set({ quantity: Math.max(1, (it.quantity ?? 1) - 1) })} className="flex h-8 w-8 items-center justify-center rounded-full border border-border text-[16px]">−</button>
@@ -408,6 +476,14 @@ export function ItemOutfits() {
   )
 }
 
+/** "Gray tank top", "Blue & white jeans", "Black athletic leggings" — a piece's colors + type in a few words. */
+function describe(i: Item) {
+  const k = kindOf(i)
+  const what = !k ? CATEGORY_ONE[i.category] : ['Tank', 'Short sleeve', 'Long sleeve'].includes(k) ? `${k} top` : k
+  const colors = i.colors.filter((c) => c !== 'Pattern')
+  return [colors.join(' & '), i.colors.includes('Pattern') ? 'patterned' : '', i.category === 'athletic' ? 'athletic' : '', what.toLowerCase()].filter(Boolean).join(' ').replace(/^./, (c) => c.toUpperCase())
+}
+
 export function ItemDetail() {
   const { state, deleteItem, saveItem, recutItem, replacePhoto } = useStore()
   const { id } = useParams()
@@ -427,7 +503,9 @@ export function ItemDetail() {
           <Heading>{it.name}</Heading>
           {it.brand && <p className="text-[15px] text-text-muted">{it.brand}</p>}
         </div>
-        <div className="flex flex-wrap gap-2">{[kindOf(it) ?? '', CATEGORY_ONE[it.category], it.size ? `Size ${it.size}` : '', (it.quantity ?? 1) > 1 ? `You own ${it.quantity}` : '', ...it.colors, `${WARMTH_LABEL[it.warmth]} warmth`, ...it.dressLevels.map((l) => DRESS_LABEL[l]), CONTEXT_LABEL[it.context], it.delicate ? 'Delicate' : '', ...(it.materials ?? []), ...(it.tags ?? []).map((t) => `#${t}`)].filter(Boolean).map((t) => <Chip key={t} label={t} />)}</div>
+        {/* One short line instead of every tag — the rest (warmth, dress level, material…) is under Edit */}
+        <p className="-mt-2 text-[14px] text-text-muted">{[describe(it), it.size ? `Size ${it.size}` : '', (it.quantity ?? 1) > 1 ? `You own ${it.quantity}` : ''].filter(Boolean).join(' · ')}</p>
+        {(it.tags ?? []).length > 0 && <div className="flex flex-wrap gap-2">{it.tags!.map((t) => <Chip key={t} label={`#${t}`} />)}</div>}
         <div className="grid grid-cols-3 gap-2.5">
           {[[`${st?.times ?? 0}×`, 'worn'], [st?.last ? fmtMonthDay(st.last) : '—', 'last worn'], [it.status === 'active' ? 'Keep' : it.status === 'donate' ? 'Donate' : 'Replace', 'status']].map(([n, l]) => (
             <Card key={l} className="p-3.5"><p className="text-[20px] font-semibold">{n}</p><p className="text-[12px] text-text-muted">{l}</p></Card>

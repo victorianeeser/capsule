@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Navigate, Route, Routes } from 'react-router'
 import { Welcome, Routine, City, FirstPieces } from './screens/Onboarding'
+import { ScanOutfit } from './screens/Scan'
 import { Home, HomeEvening, Favorites, MonthColors } from './screens/Home'
 import { PlannerDay, PlannerMonth, AddOutfit, Canvas, AddClothes, OutfitDetails, OffDay, PlanWeek, OutfitColors } from './screens/Planner'
 import { Closet, AddItems, TagItem, ItemDetail, ItemOutfits, Audit, SnapOutfit } from './screens/Closet'
@@ -16,7 +17,7 @@ const ROUTES: [string, () => React.JSX.Element][] = [
   ['/home', Home], ['/home/evening', HomeEvening], ['/favorites', Favorites], ['/colors', MonthColors], ['/stats', Stats], ['/stats/:cat', StatsCategory],
   ['/planner', PlannerDay], ['/planner/month', PlannerMonth], ['/planner/add', AddOutfit], ['/planner/canvas', Canvas],
   ['/planner/add-clothes', AddClothes], ['/planner/details', OutfitDetails], ['/planner/off-day', OffDay], ['/planner/week', PlanWeek], ['/planner/colors', OutfitColors],
-  ['/closet', Closet], ['/closet/add', AddItems], ['/closet/tag', TagItem], ['/closet/tag/:id', TagItem], ['/closet/item/:id', ItemDetail], ['/closet/item/:id/outfits', ItemOutfits], ['/closet/audit', Audit], ['/closet/snap', SnapOutfit],
+  ['/closet', Closet], ['/closet/add', AddItems], ['/closet/tag', TagItem], ['/closet/tag/:id', TagItem], ['/closet/item/:id', ItemDetail], ['/closet/item/:id/outfits', ItemOutfits], ['/closet/audit', Audit], ['/closet/snap', SnapOutfit], ['/closet/scan', ScanOutfit],
   ['/shop', Shop], ['/shop/search', SearchResult], ['/shop/would', WouldThisGo], ['/shop/gaps', Gaps], ['/shop/wishlist', Wishlist], ['/shop/wishlist/new', NewWish],
   ['/settings', Settings],
 ]

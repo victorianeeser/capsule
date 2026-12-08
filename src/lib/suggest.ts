@@ -1,4 +1,4 @@
-import type { Activity, Category, DayType, DressLevel, Item, State } from './types'
+import { isSweater, kindOf, slotOf, type Activity, type DayType, type DressLevel, type Item, type Slot, type State } from './types'
 import type { DayWeather } from './weather'
 import { isRainy, isSnowy } from './weather'
 import { addDays, dow, monday } from './dates'
@@ -60,7 +60,6 @@ export function suggest(s: State, date: string, w: DayWeather | undefined, exclu
   const rain = isRainy(w) || isSnowy(w)
   const high = w?.high
   const cold = high !== undefined && high < 50
-  const veryCold = high !== undefined && high < 40
   const hot = high !== undefined && high >= 75
 
   // Pieces worn (or planned) recently can't repeat; on workdays, nothing repeats within the Mon–Fri week.
@@ -84,7 +83,6 @@ export function suggest(s: State, date: string, w: DayWeather | undefined, exclu
 
   const pool = s.items.filter((i) =>
     i.status === 'active' && i.tagged &&
-    (dayType === 'work' ? i.context !== 'weekend' : i.context !== 'work') &&
     !(rain && i.delicate) && !exclude.has(i.id),
   )
   const fresh = pool.filter((i) => !recent.has(i.id))
@@ -93,47 +91,94 @@ export function suggest(s: State, date: string, w: DayWeather | undefined, exclu
     const st = stats.get(i.id)
     const best = Math.min(...i.dressLevels.map((l) => (levels.includes(l) ? levels.indexOf(l) : 9)))
     let sc = (st?.times ?? 0) * 10 + best * 5 // least-worn first, best dress level first
-    if (i.category === 'sweater') sc += cold ? -6 : hot ? 12 : 0 // sweaters on cold days, not hot ones
+    if (isSweater(i)) sc += cold ? -6 : hot ? 12 : 0 // sweaters on cold days, not hot ones
     if (cold && i.warmth === 'light' && i.category !== 'shoes') sc += 6
     if (hot && i.warmth === 'warm') sc += 6
     if (st?.last) sc -= Math.min(30, (Date.parse(date) - Date.parse(st.last)) / 86400000) / 3
     return sc
   }
   const fits = (i: Item) => i.dressLevels.some((l) => levels.includes(l))
-  const pick = (cat: Category | Category[], extra?: (i: Item) => boolean): Item | undefined => {
+  const pick = (cat: Slot | Slot[], extra?: (i: Item) => boolean): Item | undefined => {
     const cats = Array.isArray(cat) ? cat : [cat]
-    const ok = (i: Item) => cats.includes(i.category) && fits(i) && (!extra || extra(i))
+    const ok = (i: Item) => cats.includes(slotOf(i)) && fits(i) && (!extra || extra(i))
     return [...fresh.filter(ok)].sort((a, b) => score(a) - score(b))[0] ?? [...pool.filter(ok)].sort((a, b) => score(a) - score(b))[0]
   }
 
   const missing: string[] = []
   const chosen: Item[] = []
   const levelWord = dayType === 'work' ? 'work' : levels[0] === 'going-out' ? 'going-out' : levels[0] === 'athletic' ? 'gym' : 'casual'
+  const ok = (slot: Slot) => (i: Item) => slotOf(i) === slot && fits(i)
+  // A recent piece or a style clash isn't ruled out — it just loses to any outfit without one.
+  const cost = (i: Item) => score(i) + (recent.has(i.id) ? 1000 : 0)
 
-  const preferDress = levels[0] === 'going-out'
-  const dress = pick('dress')
-  const top = pick(['top', 'sweater']), bottom = pick('bottom')
-  if (preferDress && dress) chosen.push(dress)
-  else if (top && bottom) chosen.push(top, bottom)
-  else if (dress) chosen.push(dress)
-  else { if (!top) missing.push(`${levelWord} tops`); if (!bottom) missing.push(`${levelWord} bottoms`); if (top) chosen.push(top); if (bottom) chosen.push(bottom) }
+  // The top layer: any top on its own, or a tank with a sweater over it (tanks are for layering, never alone).
+  const tops = pool.filter(ok('top'))
+  const sweaters = tops.filter(isSweater)
+  const uppers: { items: Item[]; cost: number }[] = []
+  for (const t of tops) {
+    if (!isTank(t)) uppers.push({ items: [t], cost: cost(t) })
+    else for (const sw of sweaters) uppers.push({ items: [t, sw], cost: Math.min(cost(t), cost(sw)) - 0.5 }) // the layered look wins over the sweater alone
+  }
+  if (!uppers.length) for (const t of tops) uppers.push({ items: [t], cost: cost(t) }) // only tanks: better than nothing
 
-  const shoes = pick('shoes')
+  // Best top + bottom pair that follows the style rules (see `clashes`).
+  const bottoms = pool.filter(ok('bottom'))
+  let best: { items: Item[]; cost: number } | undefined
+  for (const u of uppers) for (const b of bottoms) {
+    const items = [...u.items, b]
+    const c = u.cost + cost(b) + (clashes(items) ? 10000 : 0)
+    if (!best || c < best.cost) best = { items, cost: c }
+  }
+  if (best) chosen.push(...best.items)
+  else {
+    if (!tops.length) missing.push(`${levelWord} tops`)
+    if (!bottoms.length) missing.push(`${levelWord} bottoms`)
+    const one = uppers.sort((a, b) => a.cost - b.cost)[0]?.items ?? [...bottoms].sort((a, b) => cost(a) - cost(b)).slice(0, 1)
+    chosen.push(...one)
+  }
+  if (chosen.some(isTank) && !chosen.some(isSweater)) missing.push('a sweater to layer over a tank')
+
+  const bestWith = (list: Item[]) => [...list].sort((a, b) => cost(a) + (clashes([...chosen, a]) ? 10000 : 0) - cost(b) - (clashes([...chosen, b]) ? 10000 : 0))[0]
+  const shoes = bestWith(pool.filter(ok('shoes')))
   if (shoes) chosen.push(shoes); else missing.push(`${levelWord} shoes`)
 
-  let outer: Item | undefined
-  if (veryCold) { outer = pick('outerwear', (i) => i.warmth === 'warm'); if (!outer) missing.push('warm outerwear') }
-  else if (cold || rain) { outer = pick('outerwear'); if (!outer) missing.push(rain ? 'a rain-ready layer' : 'a warm layer') }
+  // Jackets in the closet are style pieces, not weather gear: your everyday coat goes on top when it's cold or rainy,
+  // and it isn't logged. So a jacket is an optional layer on cooler days (under 65°) — only one you haven't worn
+  // recently, never a repeat, never one that breaks a style rule, and never "missing" if there isn't one.
+  const jacketDay = high !== undefined && high < 65
+  const outer = jacketDay ? bestWith(fresh.filter((i) => ok('outerwear')(i) && !clashes([...chosen, i]))) : undefined
   if (outer) chosen.push(outer)
 
   // Reason line
-  const bits: string[] = []
-  if (high !== undefined) bits.push(`${high}°${rain ? ' and rain' : ''}`)
   let reason = ''
-  if (outer && (cold || rain)) reason = `${bits.join('')}, so we added your ${outer.name.toLowerCase()}.`
-  else if (high !== undefined) reason = `${bits.join('')} — ${hot ? 'keeping it light' : 'no extra layer needed'}.`
+  if (high !== undefined) reason = `${high}°${rain ? ' and rain' : ''} — ${cold || rain ? 'grab your coat' : hot ? 'keeping it light' : 'no coat needed'}.`
   const repeats = chosen.filter((i) => recent.has(i.id))
+  if (chosen.some(isTank) && chosen.some(isSweater)) reason += ' Tank layered under the sweater.'
   reason += repeats.length ? ` Repeats ${repeats.map((r) => r.name.toLowerCase()).join(', ')} — add more pieces for more variety.` : chosen.length ? ` Nothing here was worn in the last ${s.profile.repeatDays} days.` : ''
 
   return { itemIds: chosen.map((i) => i.id), reason: reason.trim(), missing, occasion: occasionLabel(s, date) }
+}
+
+/**
+ * Style rules — the fashion basics Capsule follows when it puts pieces together (CLAUDE.md, "Style rules").
+ * Each piece's main color is its first color tag.
+ *  - Black and navy never go together: too close to read as a choice, so it looks like a mismatch.
+ *  - Tanks (Top · Tank) are a layering piece: suggested only under a sweater. Athletic tanks are fine alone.
+ *  - One pattern per outfit — two patterns compete.
+ *  - No denim on denim: one denim piece per outfit (jeans or a denim top or jacket, not both).
+ *  - One statement color: at most one bold color; the rest are neutrals (white, cream, tan, brown, gray, silver,
+ *    black, navy, and blue denim). Shoes don't count toward this one.
+ */
+const NEUTRALS = new Set(['White', 'Cream', 'Tan', 'Brown', 'Gray', 'Silver', 'Black', 'Navy'])
+export const isTank = (i: Item) => i.category === 'top' && kindOf(i) === 'Tank'
+const main = (i: Item) => i.colors[0]
+const isDenim = (i: Item) => (i.materials ?? []).includes('Denim')
+
+export function clashes(items: Item[]): boolean {
+  const mains = items.map(main)
+  if (mains.includes('Black') && mains.includes('Navy')) return true
+  if (items.filter((i) => i.colors.includes('Pattern')).length > 1) return true
+  if (items.filter((i) => slotOf(i) !== 'shoes' && isDenim(i)).length > 1) return true
+  const bold = new Set(items.filter((i) => slotOf(i) !== 'shoes' && !isDenim(i)).map(main).filter((c) => c && c !== 'Pattern' && !NEUTRALS.has(c)))
+  return bold.size > 1
 }

@@ -124,10 +124,26 @@ const shiftYm = (ym: string, by: number) => ymOf(Number(ym.slice(0, 4)), Number(
 const monthName = (ym: string, year = false) => new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1, 1).toLocaleString('en-US', year ? { month: 'long', year: 'numeric' } : { month: 'long' })
 
 /** The colors you wore most in a month, from the wear log (each worn piece counts its first color tag), with the pieces behind each. */
-function monthColors(state: State, ym: string) {
+/**
+ * What you wore in a month: everything logged with "Wore it", plus outfits planned for days up to today that
+ * weren't logged (you planned it, so you most likely wore it) — never a day marked "No outfit needed".
+ */
+function wornIn(state: State, ym: string, today: string) {
+  const out = state.wear.filter((w) => w.wornOn.startsWith(ym)).map((w) => ({ itemId: w.itemId, wornOn: w.wornOn }))
+  const logged = new Set(out.map((w) => `${w.wornOn}|${w.itemId}`))
+  for (const p of state.planned) {
+    if (!p.date.startsWith(ym) || p.date > today || state.skipped.includes(p.date)) continue
+    for (const id of state.outfits.find((o) => o.id === p.outfitId)?.itemIds ?? []) {
+      if (logged.has(`${p.date}|${id}`)) continue
+      logged.add(`${p.date}|${id}`); out.push({ itemId: id, wornOn: p.date })
+    }
+  }
+  return out
+}
+
+function monthColors(state: State, ym: string, today: string) {
   const by = new Map<string, { n: number; items: Map<string, number> }>()
-  for (const w of state.wear) {
-    if (!w.wornOn.startsWith(ym)) continue
+  for (const w of wornIn(state, ym, today)) {
     const it = state.items.find((i) => i.id === w.itemId)
     const c = it?.colors[0]
     if (!it || !c) continue
@@ -143,11 +159,10 @@ function monthColors(state: State, ym: string) {
   return { total, colors }
 }
 
-/** The month to recap on Home: this month, or last month until this one has a few wears. */
+/** The month to recap on Home: this month as soon as anything is logged in it — last month only while this one is empty. */
 function recapMonth(state: State, today: string) {
   const thisYm = today.slice(0, 7), lastYm = shiftYm(thisYm, -1)
-  const now = monthColors(state, thisYm)
-  return now.total < 3 && monthColors(state, lastYm).total > now.total ? lastYm : thisYm
+  return monthColors(state, thisYm, today).total === 0 && monthColors(state, lastYm, today).total > 0 ? lastYm : thisYm
 }
 
 function ColorBar({ colors, h = 'h-7' }: { colors: { c: string; n: number }[]; h?: string }) {
@@ -158,13 +173,13 @@ function ColorBar({ colors, h = 'h-7' }: { colors: { c: string; n: number }[]; h
 function MonthInColor() {
   const { state, today } = useStore()
   const ym = recapMonth(state, today)
-  const m = monthColors(state, ym)
+  const m = monthColors(state, ym, today)
   const top = m.colors.slice(0, 3).map((x) => x.c)
   return (
     <Card to={`/colors?m=${ym}`} className="flex flex-col gap-3">
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1"><Heading size={16}>{monthName(ym)} in color</Heading>
-          <p className="text-[13px] text-text/65">{m.total ? `Mostly ${top.join(', ').toLowerCase()}` : 'Tap “Wore it” and your month in color shows up here.'}</p></div>
+          <p className="text-[13px] text-text/65">{m.total ? `Mostly ${top.join(', ').toLowerCase()}` : 'Plan an outfit or tap “Wore it” and your month in color shows up here.'}</p></div>
         <Icon name="chev" size={20} />
       </div>
       {m.total > 0 && <ColorBar colors={m.colors} h="h-5" />}
@@ -177,7 +192,7 @@ export function MonthColors() {
   const { state, today } = useStore()
   const [params, setParams] = useSearchParams()
   const ym = /^\d{4}-\d{2}$/.test(params.get('m') ?? '') ? params.get('m')! : recapMonth(state, today)
-  const m = useMemo(() => monthColors(state, ym), [state, ym])
+  const m = useMemo(() => monthColors(state, ym, today), [state, ym, today])
   const canNext = ym < today.slice(0, 7)
   const go = (by: number) => setParams({ m: shiftYm(ym, by) }, { replace: true })
   return (
@@ -192,7 +207,7 @@ export function MonthColors() {
             <button onClick={() => go(1)} disabled={!canNext} aria-label="Next month" className="press flex h-9 w-9 items-center justify-center rounded-full bg-surface disabled:opacity-30"><Icon name="chev" size={18} /></button>
           </div>
         </div>
-        {!m.total ? <Empty title="No colors yet" body="Tap “Wore it” on Home each day and this month’s colors fill in here." /> : (
+        {!m.total ? <Empty title="No colors yet" body="Outfits you plan or log with “Wore it” fill in this month’s colors." /> : (
           <>
             <ColorBar colors={m.colors} h="h-10" />
             <div className="flex flex-col">

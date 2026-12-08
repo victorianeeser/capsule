@@ -1,10 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { migrateItem, type Activity, type Category, type DayType, type Draft, type Gap, type Item, type Outfit, type PlannedOutfit, type Profile, type State, type Wish } from './types'
+import { migrateItem, moveToAthletic, type Activity, type Category, type DayType, type Draft, type Gap, type Item, type Outfit, type PlannedOutfit, type Profile, type State, type Wish } from './types'
 import { eraseAll, invalidateImage, loadImage, loadState, saveImage, saveState, deleteImage } from './db'
 import { cutOut, hasTransparency, prepareCutout, shrink } from './images'
 import { toast } from './toast'
 import { getForecast, type DayWeather, type Forecast } from './weather'
-import { addDays, dayName, today } from './dates'
+import { addDays, today } from './dates'
 import { autoSuggests, occasionLabel as occasionLabelFor, suggest, type Ahead, type Suggestion } from './suggest'
 
 /**
@@ -28,7 +28,7 @@ const DEFAULT_PROFILE: Profile = {
   onboarded: false, city: 'Lawrence, KS', lat: 38.9717, lon: -95.2353, unit: 'F',
   routine: ['off', 'work', 'work', 'work', 'work', 'work', 'off'], workHours: '9–5', repeatDays: 4, firstPiecesGoal: 15,
 }
-const EMPTY: State = { version: 1, profile: DEFAULT_PROFILE, items: [], outfits: [], planned: [], days: [], wear: [], gaps: [], wishlist: [], auditDone: [], skipped: [] }
+const EMPTY: State = { version: 2, profile: DEFAULT_PROFILE, items: [], outfits: [], planned: [], days: [], wear: [], gaps: [], wishlist: [], auditDone: [], skipped: [] }
 
 export interface PhotoQueue { total: number; done: number; modelPct: number; failed: number }
 
@@ -41,7 +41,7 @@ function useStoreValue() {
   stateRef.current = state
 
   // Load once, then save (debounced) on every change.
-  useEffect(() => { loadState().then((s) => { if (s) setState({ ...EMPTY, ...s, items: (s.items ?? []).map(migrateItem), planned: (s.planned ?? []).map((p) => (p.occasion?.startsWith('Work day') ? { ...p, occasion: 'Work' } : p)) /* the tag is just "Work" now (2026-12-01) */, profile: { ...DEFAULT_PROFILE, ...s.profile } }); setReady(true) }) }, [])
+  useEffect(() => { loadState().then((s) => { if (s) s = dropScanLeftovers(s); if (s) setState({ ...EMPTY, ...s, items: (s.items ?? []).map(migrateItem).map((i) => ((s!.version ?? 1) < 2 ? moveToAthletic(i) : i)), version: 2, planned: (s.planned ?? []).map((p) => (p.occasion?.startsWith('Work day') ? { ...p, occasion: 'Work' } : p)) /* the tag is just "Work" now (2026-12-01) */, profile: { ...DEFAULT_PROFILE, ...s.profile } }); setReady(true) }) }, [])
   useEffect(() => {
     if (!ready) return
     const t = setTimeout(() => saveState(state), 250)
@@ -61,17 +61,6 @@ function useStoreValue() {
   useEffect(() => { if (ready) getForecast(state.profile.lat, state.profile.lon).then(setForecast) }, [ready, state.profile.lat, state.profile.lon])
 
   const update = useCallback((f: (s: State) => State) => setState((s) => f(s)), [])
-
-  // Weather nudge: below 40° in the next 3 days and no warm outerwear → add a gap once.
-  useEffect(() => {
-    if (!forecast || !ready) return
-    const cold = forecast.days.slice(0, 4).find((d) => d.high < 40)
-    if (!cold) return
-    const s = stateRef.current
-    const hasWarm = s.items.some((i) => i.status === 'active' && i.category === 'outerwear' && i.warmth === 'warm')
-    if (hasWarm || s.gaps.some((g) => g.source === 'nudge' && g.label === 'Warm winter coat' && !g.resolved)) return
-    update((s) => ({ ...s, gaps: [...s.gaps, { id: uid(), label: 'Warm winter coat', category: 'outerwear', source: 'nudge', detail: `Forecast drops below 40° ${dayName(cold.date)}`, resolved: false, createdAt: today() }] }))
-  }, [forecast, ready, update])
 
   const weatherFor = useCallback((date: string): DayWeather | undefined => forecast?.days.find((d) => d.date === date), [forecast])
 
@@ -275,20 +264,35 @@ function useStoreValue() {
   }
 }
 
+/**
+ * Scan an outfit is demo-only and saves nothing — but its first version (2026-12-06) really added pieces and an outfit.
+ * Remove those leftovers once: pieces with exactly the scan's name, type and materials and no source photo filename
+ * (your own uploads always have one), plus the outfit photo saved with them.
+ */
+const SCAN_LEFTOVERS: Record<string, string> = { 'White baby tee': 'Short sleeve|Cotton', 'Wide-leg jeans': 'Jeans|Denim', 'Samba sneakers': 'Sneakers|Leather,Suede' }
+function dropScanLeftovers(s: State): State {
+  const gone = new Set(s.items.filter((i) => !i.sourceName && i.imageId && SCAN_LEFTOVERS[i.name] === `${i.kind}|${(i.materials ?? []).join(',')}`).map((i) => i.id))
+  if (!gone.size) return s
+  const outfits = s.outfits.filter((o) => !(o.photoId && o.itemIds.some((id) => gone.has(id))))
+  for (const i of s.items) if (gone.has(i.id) && i.imageId) deleteImage(i.imageId)
+  for (const o of s.outfits) if (!outfits.includes(o) && o.photoId) deleteImage(o.photoId)
+  const dropped = new Set(s.outfits.filter((o) => !outfits.includes(o)).map((o) => o.id))
+  return { ...s, items: s.items.filter((i) => !gone.has(i.id)), outfits: outfits.map((o) => ({ ...o, itemIds: o.itemIds.filter((id) => !gone.has(id)) })), planned: s.planned.filter((p) => !dropped.has(p.outfitId)), wear: s.wear.filter((w) => !gone.has(w.itemId)) }
+}
+
 /** Silhouette closet for demos (Settings → Load demo closet). */
 function demoItems(): Item[] {
   const mk = (name: string, category: Category, color: string, warmth: Item['warmth'], dressLevel: Item['dressLevels'][number], context: Item['context'], demoKind: NonNullable<Item['demoKind']>): Item =>
     ({ id: uid(), name, category, colors: [color], warmth, dressLevels: [dressLevel], context, delicate: false, status: 'active', tagged: true, demoKind, createdAt: new Date().toISOString() })
   return [
-    mk('Cream knit sweater', 'sweater', 'Cream', 'warm', 'work', 'both', 'knit'),
+    mk('Cream knit sweater', 'top', 'Cream', 'warm', 'work', 'both', 'knit'),
     mk('Black tee', 'top', 'Black', 'light', 'casual', 'both', 'top'),
-    mk('Oat cardigan', 'sweater', 'Cream', 'mid', 'work', 'work', 'knit'),
-    mk('Gray sweatpants', 'bottom', 'Gray', 'mid', 'casual', 'weekend', 'jeans'),
+    mk('Oat cardigan', 'top', 'Cream', 'mid', 'work', 'work', 'knit'),
+    mk('Gray sweatpants', 'athletic', 'Gray', 'mid', 'casual', 'weekend', 'jeans'),
     mk('Striped tee', 'top', 'Pattern', 'light', 'casual', 'weekend', 'top'),
     mk('Wide-leg trousers', 'bottom', 'Gray', 'mid', 'work', 'work', 'bottom'),
     mk('Dark jeans', 'bottom', 'Blue', 'mid', 'casual', 'both', 'jeans'),
     mk('Black jeans', 'bottom', 'Black', 'mid', 'casual', 'weekend', 'jeans'),
-    mk('Slip dress', 'dress', 'Brown', 'light', 'going-out', 'weekend', 'dress'),
     mk('Tan trench coat', 'outerwear', 'Tan', 'mid', 'work', 'both', 'outerwear'),
     mk('Wool coat', 'outerwear', 'Brown', 'warm', 'work', 'both', 'outerwear'),
     mk('Black loafers', 'shoes', 'Black', 'mid', 'work', 'both', 'shoes'),

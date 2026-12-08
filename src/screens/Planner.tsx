@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { BackBar, Button, Card, Chip, CircleButton, Eyebrow, FabButton, Header, Icon, Pill, Screen, Title, Toggle } from '../ui'
 import { useStore } from '../lib/store'
-import { ACTIVITIES, CATEGORIES, CATEGORY_LABEL, SWATCH, type Activity, type Category, type Item, type Placed, type PlannedOutfit } from '../lib/types'
+import { ACTIVITIES, SWATCH, isSweater, slotOf, type Activity, type Item, type Placed, type PlannedOutfit } from '../lib/types'
 import { addDays, dayShort, fmtLong, fmtShort, iso, monday, monthTitle, parse, weekStart } from '../lib/dates'
 import { autoSuggests, dayInfo, occasionLabel } from '../lib/suggest'
 import { deg, isRainy, condition } from '../lib/weather'
-import { autoLayout, centerLayout, useAspects, Collage, Empty, ItemImage, MissingPieces, OutfitTile, Thumbs, usePhotoSwatches } from '../components'
+import { autoLayout, centerLayout, useAspects, visible, Collage, Empty, ItemImage, MissingPieces, OutfitTile, usePhotoSwatches } from '../components'
 import { colorAt } from '../lib/color'
+import { ClosetBrowser } from './Closet'
 import { toast } from '../lib/toast'
 
 /* ---------------- shared planner chrome ---------------- */
@@ -153,8 +154,18 @@ function SuggestionCard({ date }: { date: string }) {
   const { state, suggestFor, plan, addGap, toggleSkip, setDraft } = useStore()
   const nav = useNavigate()
   const [ask, setAsk] = useState(false)
-  useEffect(() => setAsk(false), [date])
-  const s = suggestFor(date)
+  // Refresh: each tap leaves out the pieces just shown and suggests again; when nothing new fits, it starts over.
+  const [skipIds, setSkipIds] = useState<string[]>([])
+  useEffect(() => { setAsk(false); setSkipIds([]) }, [date])
+  const s = suggestFor(date, skipIds.length ? new Set(skipIds) : undefined)
+  const refresh = () => {
+    const shoe = (id: string) => state.items.find((i) => i.id === id)?.category === 'shoes'
+    const works = (ids: string[]) => { const t = suggestFor(date, new Set(ids)); return t.itemIds.length > 0 && t.missing.length <= s.missing.length }
+    const all = [...skipIds, ...s.itemIds], noShoes = [...skipIds, ...s.itemIds.filter((id) => !shoe(id))]
+    if (works(all)) setSkipIds(all)
+    else if (works(noShoes)) setSkipIds(noShoes)
+    else { setSkipIds([]); toast('That’s every combo — back to the first one') }
+  }
   const hasCloset = state.items.some((i) => i.tagged && i.status === 'active')
   if (hasCloset && !ask && !autoSuggests(state, date)) {
     const skipped = state.skipped.includes(date)
@@ -175,6 +186,7 @@ function SuggestionCard({ date }: { date: string }) {
       <div className="flex h-9 items-center gap-2">
         <span className="whitespace-nowrap rounded-full bg-primary px-3 py-[7px] text-[13px] font-medium text-cloud">{s.occasion}</span>
         <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-brown-soft px-2.5 py-[6px] text-[12px] font-medium text-brown"><Icon name="spark" size={14} />Suggestion</span>
+        {s.itemIds.length > 0 && <button onClick={refresh} aria-label="Suggest a different outfit" title="Suggest a different outfit" className="press ml-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brown-soft text-brown"><Icon name="refresh" size={18} strokeWidth={1.8} /></button>}
       </div>
       <OutfitTile itemIds={s.itemIds} />
       <div className="flex flex-col gap-2">
@@ -246,7 +258,7 @@ function MiniCollage({ itemIds, layout }: { itemIds: string[]; layout?: Placed[]
   return <span ref={ref} className="absolute inset-0"><Collage itemIds={itemIds} layout={layout} width={w} height={66} top={3} padX={2} /></span>
 }
 /* ---------------- Outfit colors (Month → Colors) ---------------- */
-const SWATCH_ORDER = ['outerwear', 'sweater', 'top', 'dress', 'bottom', 'shoes']
+const layer = (i: Item) => ['outerwear', 'sweater', 'top', 'bottom', 'shoes'].indexOf(isSweater(i) ? 'sweater' : slotOf(i))
 /** A color as a block: a hex from a photo or the editor, a tag name (Blue, Denim…), or "Pattern" (striped). */
 const swatchStyle = (c: string): React.CSSProperties =>
   c.startsWith('#') ? { background: c }
@@ -254,7 +266,7 @@ const swatchStyle = (c: string): React.CSSProperties =>
       : SWATCH[c] ? { background: SWATCH[c] } : {}
 
 /** The pieces of an outfit, outer layer first and shoes last. */
-const ordered = (items: Item[], ids: string[]) => ids.map((id) => items.find((i) => i.id === id)).filter(Boolean).sort((a, b) => SWATCH_ORDER.indexOf(a!.category) - SWATCH_ORDER.indexOf(b!.category)) as Item[]
+const ordered = (items: Item[], ids: string[]) => ids.map((id) => items.find((i) => i.id === id)).filter(Boolean).sort((a, b) => layer(a!) - layer(b!)) as Item[]
 /** A day's strip, row by row: the hand-edited palette if there is one, otherwise each piece's photo color (or its tag colors). */
 function stripRows(items: Item[], p: PlannedOutfit, ids: string[]): string[][] {
   if (p.palette?.length) return p.palette.map((c) => [c])
@@ -405,29 +417,6 @@ export function PlannerMonth() {
 }
 
 /* ---------------- Add outfit ---------------- */
-function ItemGrid({ selected, onToggle, category, leading }: { selected: string[]; onToggle: (id: string) => void; category: Category | 'all'; leading?: React.ReactNode }) {
-  const { state } = useStore()
-  const items = state.items.filter((i) => i.status === 'active' && i.tagged && (category === 'all' || i.category === category))
-  return (
-    <div className="grid grid-cols-3 gap-2.5">
-      {leading}
-      {items.map((it) => {
-        const on = selected.includes(it.id)
-        return (
-          <button key={it.id} onClick={() => onToggle(it.id)} className="relative flex aspect-[1.08] items-center justify-center rounded-md bg-tile">
-            <ItemImage item={it} size={92} />
-            <span className={`absolute top-1 right-1 flex h-6 w-6 items-center justify-center rounded-full border-[1.5px] ${on ? 'border-primary bg-primary text-cloud' : 'border-accent bg-bg/60'}`}>{on && <Icon name="check" size={15} strokeWidth={2.4} />}</span>
-          </button>
-        )
-      })}
-    </div>
-  )
-}
-const CAT_CHIPS: (Category | 'all')[] = ['all', ...CATEGORIES]
-function CatChips({ value, onChange }: { value: Category | 'all'; onChange: (c: Category | 'all') => void }) {
-  return <div className="no-scrollbar flex gap-2 overflow-x-auto">{CAT_CHIPS.map((c) => <Chip key={c} label={c === 'all' ? 'All' : CATEGORY_LABEL[c]} selected={value === c} onClick={() => onChange(c)} />)}</div>
-}
-
 /** Keeps a draft in the store while moving between Add outfit, Canvas, Add clothes and Details. */
 function useDraft() {
   const { state, setDraft, today } = useStore()
@@ -440,17 +429,10 @@ function useDraft() {
 }
 
 export function AddOutfit() {
-  const { state, suggestFor } = useStore()
+  const { state } = useStore()
   const nav = useNavigate()
   const { draft, setDraft, toggle } = useDraft()
-  const [cat, setCat] = useState<Category | 'all'>('all')
-  const [panel, setPanel] = useState<'favorites' | 'recent' | null>(null)
   const favorites = state.outfits.filter((o) => o.isFavorite && o.itemIds.length)
-  const recentIds = [...new Set(state.wear.slice().reverse().map((w) => w.outfitId).filter(Boolean))].slice(0, 9) as string[]
-  const recent = recentIds.map((id) => state.outfits.find((o) => o.id === id)).filter(Boolean) as typeof favorites
-  const useSuggested = () => { const s = suggestFor(draft.date); setDraft({ ...draft, itemIds: s.itemIds, layout: undefined, reason: s.reason, suggested: true, occasion: draft.occasion ?? s.occasion }); nav('/planner/canvas') }
-  const list = panel === 'favorites' ? favorites : recent
-  const hasCloset = state.items.some((i) => i.tagged && i.status === 'active')
   return (
     <Screen pad={false}>
       <div className="flex items-center px-5 pt-1 pb-2">
@@ -458,21 +440,16 @@ export function AddOutfit() {
         <h1 className="display flex-1 text-center text-[24px]">{draft.editingId ? 'Edit outfit' : 'Add outfit'}</h1>
         <div className="flex w-[100px] justify-end"><Pill><Icon name="calendar" size={18} />{fmtShort(draft.date).split(', ')[1]}</Pill></div>
       </div>
-      <div className="grid grid-cols-3 gap-2.5 px-5 pt-2">
-        {([['Suggested', 'spark', useSuggested], ['Favorites', 'heart', () => setPanel(panel === 'favorites' ? null : 'favorites')], ['Recent', 'calendar', () => setPanel(panel === 'recent' ? null : 'recent')]] as const).map(([l, i, f]) => (
-          <Card key={l} onClick={f} className={`flex flex-col items-center gap-2 py-4 ${panel === l.toLowerCase() ? 'ring-[1.5px] ring-primary' : ''}`}><Icon name={i} size={24} /><span className="text-[13px] font-medium">{l}</span></Card>
-        ))}
-      </div>
-      {panel && (
-        <div key={panel} className="unfold no-scrollbar flex gap-2 overflow-x-auto px-5 pt-3">
-          {list.length ? list.map((o) => (
-            <button key={o.id} onClick={() => { setDraft({ ...draft, itemIds: o.itemIds, layout: o.layout }); nav('/planner/canvas') }} className="shrink-0 rounded-md bg-surface p-2"><Thumbs itemIds={o.itemIds} size={30} bg={false} /></button>
-          )) : <p className="text-[13px] text-text-muted">{panel === 'favorites' ? 'No favorites yet — turn on “Save to favorites” when you save an outfit.' : 'Nothing worn yet — tap “Wore it” on Home.'}</p>}
-        </div>
-      )}
-      <div className="px-5 pt-3.5 pb-2"><CatChips value={cat} onChange={setCat} /></div>
-      <div className="flex-1 px-4 pb-4">
-        {hasCloset ? <ItemGrid selected={draft.itemIds} onToggle={toggle} category={cat} /> : <Empty title="Your closet is empty" body="Add pieces first, then build outfits from them." action={<Button to="/closet/add">Add pieces</Button>} />}
+      <div className="flex flex-1 flex-col gap-3.5 px-5 pt-2 pb-4">
+        <ClosetBrowser pick={{ selected: draft.itemIds, onToggle: toggle }} favorites={favorites.length ? (
+          <div className="grid grid-cols-2 gap-3">
+            {favorites.map((o) => (
+              <button key={o.id} onClick={() => { setDraft({ ...draft, itemIds: o.itemIds, layout: o.layout }); nav('/planner/canvas') }} className="press relative h-[200px] overflow-hidden rounded-lg bg-tile">
+                <Collage itemIds={o.itemIds} layout={o.layout} width={171} height={190} top={10} padX={8} />
+              </button>
+            ))}
+          </div>
+        ) : <Empty title="No favorites yet" body="Tap the heart on the Canvas to save an outfit here." />} />
       </div>
       <div className="sticky bottom-0 flex items-center justify-between border-t border-border bg-bg px-5 py-3">
         <span className="text-[16px] font-medium">{draft.itemIds.length} selected</span>
@@ -549,19 +526,26 @@ export function Canvas() {
           if (!it) return null
           const on = p.key === sel
           return (
-            <div key={p.key} className={`absolute cursor-grab active:cursor-grabbing ${on ? 'outline-[1.5px] outline-dashed outline-accent' : ''}`} style={{ left: p.x, top: p.y, width: p.s, height: p.s }}
-              onPointerDown={(e) => {
-                const el = e.currentTarget as HTMLElement
-                const r = el.getBoundingClientRect(); const z = r.width / el.offsetWidth || 1
-                drag.current = { key: p.key!, mode: 'move', dx: (e.clientX - r.left) / z, dy: (e.clientY - r.top) / z, x0: 0, s0: p.s }
-                setSel(p.key!)
-                setPlaced((ps) => [...ps.filter((x) => x.key !== p.key), p])
-              }}>
+            // The square holds the photo; the outline, the dot and the grab area hug the photo itself, so the
+            // empty sides of a tall pair of jeans don't get selected or block the pieces next to it.
+            <div key={p.key} className="pointer-events-none absolute" style={{ left: p.x, top: p.y, width: p.s, height: p.s }}>
               <span className="block" style={{ transform: p.flip ? 'scaleX(-1)' : undefined }}><ItemImage item={it} size={p.s} /></span>
-              {on && (
-                <span aria-label="Drag to resize" className="absolute -right-2.5 -bottom-2.5 h-6 w-6 cursor-nwse-resize rounded-full border-2 border-bg bg-primary"
-                  onPointerDown={(e) => { e.stopPropagation(); const { r, z } = zoomOf(); drag.current = { key: p.key!, mode: 'size', dx: 0, dy: 0, x0: (e.clientX - r.left) / z, s0: p.s } }} />
-              )}
+              {(() => { const v = visible(p, it); return (
+              <span className={`pointer-events-auto absolute cursor-grab active:cursor-grabbing ${on ? 'outline-[1.5px] outline-offset-2 outline-dashed outline-accent' : ''}`}
+                style={{ left: v.x0 - p.x, top: v.y0 - p.y, width: v.x1 - v.x0, height: v.y1 - v.y0 }}
+                onPointerDown={(e) => {
+                  const el = (e.currentTarget as HTMLElement).parentElement!
+                  const r = el.getBoundingClientRect(); const z = r.width / el.offsetWidth || 1
+                  drag.current = { key: p.key!, mode: 'move', dx: (e.clientX - r.left) / z, dy: (e.clientY - r.top) / z, x0: 0, s0: p.s }
+                  setSel(p.key!)
+                  setPlaced((ps) => [...ps.filter((x) => x.key !== p.key), p])
+                }}>
+                {on && (
+                  <span aria-label="Drag to resize" className="absolute -right-3 -bottom-3 h-6 w-6 cursor-nwse-resize rounded-full border-2 border-bg bg-primary"
+                    onPointerDown={(e) => { e.stopPropagation(); const { r, z } = zoomOf(); drag.current = { key: p.key!, mode: 'size', dx: 0, dy: 0, x0: (e.clientX - r.left) / z, s0: p.s } }} />
+                )}
+              </span>
+              ) })()}
             </div>
           )
         })}
@@ -590,7 +574,6 @@ export function Canvas() {
 export function AddClothes() {
   const nav = useNavigate()
   const { draft, toggle } = useDraft()
-  const [cat, setCat] = useState<Category | 'all'>('all')
   return (
     <Screen dark pad={false}>
       <div className="flex h-[110px] shrink-0 items-start justify-between rounded-t-[28px] bg-[#8D857B] p-[18px] opacity-80">
@@ -599,10 +582,9 @@ export function AddClothes() {
       </div>
       <div className="-mt-3 flex min-h-0 flex-1 flex-col rounded-t-[26px] bg-bg">
         <div className="flex justify-center pt-2.5 pb-3"><span className="h-[5px] w-10 rounded-full bg-border" /></div>
-        <div className="px-4 pb-3"><CatChips value={cat} onChange={setCat} /></div>
-        <div className="no-scrollbar flex-1 overflow-y-auto px-4">
-          <ItemGrid selected={draft.itemIds} onToggle={toggle} category={cat}
-            leading={<Link to="/closet/add" className="flex aspect-[1.08] items-center justify-center rounded-lg border-[1.2px] border-dashed border-accent bg-cloud"><Icon name="plus" /></Link>} />
+        <div className="no-scrollbar flex flex-1 flex-col gap-3.5 overflow-y-auto px-5 pb-4 [&>*]:shrink-0">
+          <ClosetBrowser pick={{ selected: draft.itemIds, onToggle: toggle }}
+            below={<Link to="/closet/add" className="press flex h-11 items-center justify-center gap-1.5 rounded-full border-[1.2px] border-dashed border-accent text-[14px] font-medium"><Icon name="plus" size={18} />Add pieces</Link>} />
         </div>
         <div className="flex items-center justify-between border-t border-border px-5 py-3">
           <span className="text-[16px] font-medium">{draft.itemIds.length} selected</span>
@@ -637,7 +619,7 @@ export function OutfitDetails() {
     else if (!draft.outfitId) saveFavorite(draft.itemIds, draft.layout)
     setDraft(undefined)
     toast(draft.outfitId ? (alsoPlan ? 'Changes saved · planned' : 'Changes saved') : forOutfits ? (alsoPlan ? 'Saved to Outfits · planned' : 'Saved to Outfits') : draft.editingId && date === draft.date ? 'Changes saved' : 'Outfit saved')
-    nav(planned ? `/planner?date=${date}` : '/closet?view=outfits', { replace: true })
+    nav(draft.returnTo ?? (planned ? `/planner?date=${date}` : '/closet?view=outfits'), { replace: true })
   }
   const row = 'flex items-center gap-3.5 border-b border-border py-3.5'
   return (
@@ -706,11 +688,11 @@ export function PlanWeek() {
     let ids = p ? state.outfits.find((o) => o.id === p.outfitId)?.itemIds ?? [] : suggestFor(date, new Set(used)).itemIds
     // Not enough pieces left for a fresh outfit → reuse the least-recently-worn ones rather than leave the day empty.
     if (!p && (ids.length < 2 || !ids.some((id) => state.items.find((i) => i.id === id)?.category === 'shoes'))) {
-      const catOf = (id: string) => state.items.find((i) => i.id === id)?.category
+      const catOf = (id: string) => { const it = state.items.find((i) => i.id === id); return it && slotOf(it) }
       const have = new Set(ids.map(catOf))
-      const hasBody = have.has('dress') || (have.has('top') && have.has('bottom'))
+      const hasBody = have.has('top') && have.has('bottom')
       const fallback = suggestFor(date).itemIds
-      ids = hasBody ? [...ids, ...fallback.filter((id) => !have.has(catOf(id)) && !['top', 'bottom', 'dress'].includes(catOf(id) ?? ''))] : fallback
+      ids = hasBody ? [...ids, ...fallback.filter((id) => !have.has(catOf(id)) && !['top', 'bottom'].includes(catOf(id) ?? ''))] : fallback
     }
     const repeat = ids.some((id) => used.has(id))
     ids.forEach((id) => used.add(id))
@@ -733,7 +715,7 @@ export function PlanWeek() {
                 <Card key={r.date} className="flex items-center gap-3 p-3">
                   <div className="w-[70px]"><p className="text-[13px] font-semibold">{dayShort(r.date).toUpperCase()} {parse(r.date).getDate()}</p><p className="text-[12px] text-text-muted">{w ? `${deg(w.high, state.profile.unit)}${isRainy(w) ? ' · rain' : ''}` : ''}{r.p ? ' · saved' : ''}</p></div>
                   <div className="flex flex-1 gap-1.5 overflow-hidden">{r.ids.slice(0, 4).map((id) => { const it = state.items.find((i) => i.id === id); return it ? <span key={id} className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-tile"><ItemImage item={it} size={32} /></span> : null })}</div>
-                  <button onClick={() => { setDraft({ date: r.date, itemIds: r.ids, editingId: r.p?.id, occasion: occasionLabel(state, r.date) }); nav(`/planner/add?date=${r.date}`) }} className="text-[13px] font-medium text-text/70">Edit</button>
+                  <button onClick={() => { setDraft({ date: r.date, itemIds: r.ids, editingId: r.p?.id, occasion: occasionLabel(state, r.date), returnTo: location.pathname + location.search }); nav(`/planner/add?date=${r.date}`) }} className="text-[13px] font-medium text-text/70">Edit</button>
                 </Card>
               )
             })}
