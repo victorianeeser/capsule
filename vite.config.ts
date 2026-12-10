@@ -20,7 +20,7 @@ export default defineConfig({
         short_name: 'Capsule',
         description: 'Outfit planner · closet tracker',
         theme_color: '#3E372E',
-        background_color: '#FFFFFF',
+        background_color: '#1C1A18',
         display: 'standalone',
         start_url: base,
         scope: base,

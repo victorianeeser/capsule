@@ -3,8 +3,8 @@ import { useEffect } from 'react'
 export type ThemePref = 'light' | 'dark' | 'system'
 const KEY = 'capsule:theme'
 
-/** Apply Settings → Appearance to <html data-theme>, following the phone when set to "system". */
-export function useTheme(pref: ThemePref = 'light') {
+/** Apply Settings → Appearance to <html data-theme>, following the phone when set to "system". Dark is the default (2026-12-10). */
+export function useTheme(pref: ThemePref = 'dark') {
   useEffect(() => {
     const mq = window.matchMedia('(prefers-color-scheme: dark)')
     const apply = () => {

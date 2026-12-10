@@ -69,7 +69,7 @@ export function Settings() {
           <Eyebrow className="text-[11px]">Appearance</Eyebrow>
           <div className="flex flex-col gap-2.5 border-b border-border py-3.5">
             <span className="text-[16px] font-medium">Theme</span>
-            <div className="flex gap-2">{([['light', 'Light'], ['dark', 'Dark'], ['system', 'Match my phone']] as const).map(([v, l]) => <Chip key={v} small label={l} selected={(p.theme ?? 'light') === v} onClick={() => setProfile({ theme: v })} />)}</div>
+            <div className="flex gap-2">{([['light', 'Light'], ['dark', 'Dark'], ['system', 'Match my phone']] as const).map(([v, l]) => <Chip key={v} small label={l} selected={(p.theme ?? 'dark') === v} onClick={() => setProfile({ theme: v })} />)}</div>
           </div>
         </div>
 
