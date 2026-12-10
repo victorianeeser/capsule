@@ -6,7 +6,7 @@ import { ACTIVITIES, SWATCH, isSweater, kindOf, slotOf, type Activity, type Item
 import { addDays, dayShort, fmtLong, fmtShort, iso, monday, monthTitle, parse, weekStart } from '../lib/dates'
 import { autoSuggests, dayInfo, occasionLabel } from '../lib/suggest'
 import { deg, isRainy, condition } from '../lib/weather'
-import { autoLayout, centerLayout, useAspects, visible, Collage, Empty, ItemImage, MissingPieces, OutfitTile, usePhotoSwatches } from '../components'
+import { autoLayout, separate, centerLayout, useAspects, visible, Collage, Empty, ItemImage, MissingPieces, OutfitTile, usePhotoSwatches } from '../components'
 import { colorAt } from '../lib/color'
 import { ClosetBrowser } from './Closet'
 import { toast } from '../lib/toast'
@@ -479,15 +479,17 @@ export function Canvas() {
   const items = draft.itemIds.map((id) => state.items.find((i) => i.id === id)).filter(Boolean) as Item[]
   const base = (draft.layout?.length ? draft.layout : []).filter((l) => items.some((i) => i.id === l.itemId))
   const missing = items.filter((i) => !base.some((b) => b.itemId === i.id))
-  const initial: Placed[] = [...base, ...autoLayout(missing).map((p) => ({ ...p, x: p.x * 1.25, y: p.y * 1.25 + 40, s: p.s * 1.25 }))].map((p) => ({ ...p, key: p.key ?? newKey() }))
+  const initial: Placed[] = [...base, ...separate(autoLayout(missing), items).map((p) => ({ ...p, x: p.x * 1.25, y: p.y * 1.25 + 40, s: p.s * 1.25 }))].map((p) => ({ ...p, key: p.key ?? newKey() }))
   const [placed, setPlaced] = useState<Placed[]>(initial)
   const [sel, setSel] = useState<string | null>(null)
   useEffect(() => { setPlaced(initial) }, [draft.itemIds.join()]) // eslint-disable-line react-hooks/exhaustive-deps
   // A fresh auto-arranged outfit opens centered on the board; once you move or edit a piece it stays where you put it.
   const fresh = useRef(!base.length)
+  const untouched = useRef(true)
   const aspectV = useAspects(items)
   useEffect(() => {
-    if (fresh.current && area.current) { const a = area.current; setPlaced((ps) => centerLayout(ps, items, a.offsetWidth, a.offsetHeight, 70, 40)) }
+    if (fresh.current && area.current) { const a = area.current; setPlaced((ps) => centerLayout(separate(ps, items), items, a.offsetWidth, a.offsetHeight, 70, 40)) }
+    else if (untouched.current) setPlaced((ps) => separate(ps, items)) // a saved outfit opens spaced out like its collage, until you move something
   }, [aspectV, draft.itemIds.join()]) // eslint-disable-line react-hooks/exhaustive-deps
   const drag = useRef<{ key: string; mode: 'move' | 'size'; dx: number; dy: number; x0: number; s0: number } | null>(null)
   const area = useRef<HTMLDivElement>(null)
@@ -499,7 +501,7 @@ export function Canvas() {
     const px = (e.clientX - r.left) / z, py = (e.clientY - r.top) / z
     setPlaced((ps) => ps.map((p) => (p.key !== key ? p : mode === 'move' ? { ...p, x: px - dx, y: py - dy } : { ...p, s: Math.max(40, Math.min(420, s0 + (px - x0))) })))
   }
-  const keep = (ps = placed) => { fresh.current = false; setDraft({ ...draft, layout: ps }) }
+  const keep = (ps = placed) => { fresh.current = false; untouched.current = false; setDraft({ ...draft, layout: ps }) }
   const change = (f: (ps: Placed[]) => Placed[]) => { const next = f(placed); setPlaced(next); keep(next) }
   const cur = placed.find((p) => p.key === sel)
   const resize = (k: number) => change((ps) => ps.map((p) => (p.key === sel ? { ...p, s: Math.max(40, Math.min(420, p.s * k)) } : p)))

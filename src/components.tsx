@@ -115,6 +115,40 @@ export function visible(p: Placed, it?: Item) {
   return { x0: p.x + (p.s - w) / 2, y0: p.y + (p.s - h) / 2, x1: p.x + (p.s + w) / 2, y1: p.y + (p.s + h) / 2 }
 }
 /**
+ * Pushes auto-arranged pieces apart so no two photos overlap (the shoe pair included): going top to bottom, a piece
+ * that runs into one above it in the same column moves down to just below it, and one touching a piece beside it
+ * slides sideways. Measures what the photos really fill
+ * (`visible`), so it's exact once the photo shapes are known. Pieces side by side are left alone. Used for every collage, hand-arranged
+ * ones included (2026-12-10: a shrunken tank used to sit on the waistband of tall pants).
+ */
+export function separate(pl: Placed[], items: Item[], gap = 8): Placed[] {
+  const out = pl.map((p) => ({ ...p }))
+  const item = (p: Placed) => items.find((i) => i.id === p.itemId)
+  const box = (p: Placed) => visible(p, item(p))
+  // Only pieces whose photo shape is known (demo silhouettes fill their square); the rest wait for useAspects.
+  const known = (p: Placed) => { const im = item(p)?.imageId; return !im || aspects.has(im) }
+  const order = out.map((_, i) => i).filter((i) => known(out[i])).sort((a, b) => box(out[a]).y0 - box(out[b]).y0)
+  order.forEach((j, n) => {
+    for (let pass = 0; pass < 6; pass++) {
+      let moved = false
+      for (const i of order.slice(0, n)) {
+        const a = box(out[i]), b = box(out[j])
+        // Same column = they share at least 30% of the narrower piece's width (corners of side-by-side photos don't count).
+        const shared = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)
+        if (shared > 0.3 * Math.min(a.x1 - a.x0, b.x1 - b.x0) && b.y0 < a.y1 + gap && a.y0 < b.y1) { out[j].y += a.y1 + gap - b.y0; moved = true }
+        // Side by side but touching (a sleeve on the next piece): slide the later piece sideways, away from the other.
+        else if (shared > 0 && b.y0 < a.y1 && a.y0 < b.y1) {
+          const right = b.x0 + b.x1 > a.x0 + a.x1
+          out[j].x += right ? a.x1 + gap / 2 - b.x0 : a.x0 - gap / 2 - b.x1
+          moved = true
+        }
+      }
+      if (!moved) break
+    }
+  })
+  return out
+}
+/**
  * Outfit collage that fits any arrangement (auto or saved from the Canvas) into a box,
  * keeping the arrangement's proportions and centering it.
  */
@@ -122,8 +156,9 @@ export function Collage({ itemIds, layout, scale = 1, width = 300, height = 290,
   const { state } = useStore()
   const items = itemIds.map((id) => state.items.find((i) => i.id === id)).filter(Boolean) as Item[]
   const saved = layout?.filter((p) => items.some((i) => i.id === p.itemId)) ?? []
-  const pl = [...saved, ...autoLayout(items.filter((i) => !saved.some((p) => p.itemId === i.id)))]
   useAspects(items)
+  // Saved arrangements are spaced out too, only for display — nothing saved changes (2026-12-10).
+  const pl = separate([...saved, ...autoLayout(items.filter((i) => !saved.some((p) => p.itemId === i.id)))], items)
   if (!pl.length) return null
   // Center the outfit on the photos themselves (a tall pair of leggings leaves empty space beside it in its square)
   const vis = pl.map((p) => visible(p, items.find((i) => i.id === p.itemId)))
