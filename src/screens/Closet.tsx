@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { BackBar, Body, Button, Card, Chip, Eyebrow, FabButton, Header, Heading, Icon, ListRow, ProgressBar, Screen, ScrollPanel, Title, Toggle } from '../ui'
 import { useStore } from '../lib/store'
 import { toast } from '../lib/toast'
-import { slotOf, CATEGORIES, CATEGORY_LABEL, CATEGORY_ONE, CLOSET_COLOR_ORDER, COLORS, KINDS, kindOf, DELICATE_MATERIALS, MATERIALS, SWATCH, DRESS_LABEL, NUMBER_SIZES_FOR, SIZES_FOR, WARMTH_LABEL, colorText, countPieces, type Category, type DressLevel, type Item, type Warmth } from '../lib/types'
+import { slotOf, CATEGORIES, CATEGORY_LABEL, CATEGORY_ONE, CLOSET_COLOR_ORDER, COLORS, KINDS, kindOf, DELICATE_MATERIALS, MATERIALS, SWATCH, DRESS_LABEL, PICK_LEVELS, NUMBER_SIZES_FOR, SIZES_FOR, WARMTH_LABEL, colorText, countPieces, type Category, type DressLevel, type Item, type Warmth } from '../lib/types'
 import { wearStats } from '../lib/suggest'
 import { fmtMonthDay, relative } from '../lib/dates'
 import { Collage, Empty, ItemImage, PhotoPicker, QueueBanner, usePhotoSwatches } from '../components'
@@ -29,8 +29,6 @@ const SORTS: [Sort, string][] = [['color', 'Color'], ['newest', 'Newest'], ['old
 interface Filters { colors: string[]; materials: string[]; levels: DressLevel[]; warmth: Warmth[]; sizes: string[]; tags: string[] }
 const NO_FILTERS: Filters = { colors: [], materials: [], levels: [], warmth: [], sizes: [], tags: [] }
 /** Every tag used in the closet, A–Z. */
-/** Closet color view: bottoms get their own groups, in this order. */
-const BOTTOM_GROUPS: [string[], string][] = [[['Jeans', 'Skirt'], 'Bottoms'], [['Pants'], 'Pants']]
 const rank = (order: string[], v?: string) => { const n = v ? order.indexOf(v) : -1; return n < 0 ? order.length : n }
 export const allTags = (items: Item[]) => [...new Set(items.flatMap((i) => i.tags ?? []))].sort((a, b) => a.localeCompare(b))
 
@@ -77,7 +75,14 @@ export function Closet() {
  */
 export function ClosetBrowser({ pick, favorites, below }: { pick?: { selected: string[]; onToggle: (id: string) => void }; favorites?: React.ReactNode; below?: React.ReactNode }) {
   const { state } = useStore()
-  const [cat, setCat] = useState<Shelf | 'all' | 'favorites'>('all')
+  // On the Closet page the category chip lives in the URL (?cat=top), so Back from a piece returns to the same chip.
+  const [params, setParams] = useSearchParams()
+  const [localCat, setLocalCat] = useState<Shelf | 'all' | 'favorites'>('all')
+  const cat: Shelf | 'all' | 'favorites' = pick ? localCat : ((params.get('cat') as Shelf | null) ?? 'all')
+  const setCat = (c: Shelf | 'all' | 'favorites') => {
+    if (pick) return setLocalCat(c)
+    setParams((p) => { const n = new URLSearchParams(p); if (c === 'all') n.delete('cat'); else n.set('cat', c); return n }, { replace: true })
+  }
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
   const [sort, setSort] = useState<Sort>('color')
@@ -99,17 +104,15 @@ export function ClosetBrowser({ pick, favorites, below }: { pick?: { selected: s
         default: return b.createdAt.localeCompare(a.createdAt)
       }
     })
-  // Sorted by color, the closet splits into sections — Tops (with sweaters), Bottoms, Athletic… — each with a small label.
-  // Bottoms split further, by type (Jeans + Skirts, then Pants…), each group in color order.
+  // Sorted by color, the closet splits into sections — Tops, Bottoms (jeans, skirts and pants together), Athletic… —
+  // each with a small label, in color order.
   type Section = [string | null, Item[], Shelf | null]
   const sections: Section[] = sort === 'color' ? SHELF_CATS.flatMap((c): Section[] => {
     const inCat = items.filter((i) => shelfOf(i) === c)
     // Athletic: tops first, then bottoms, each in color order
     if (c === 'athletic') return cat === 'athletic' ? [['Athletic tops', inCat.filter((i) => slotOf(i) === 'top'), c], ['Athletic bottoms', inCat.filter((i) => slotOf(i) === 'bottom'), c]]
       : [[SHELF_LABEL[c], [...inCat.filter((i) => slotOf(i) === 'top'), ...inCat.filter((i) => slotOf(i) === 'bottom')], c]]
-    if (c !== 'bottom') return [[SHELF_LABEL[c], inCat, c]]
-    return [...BOTTOM_GROUPS.map(([k, label]): Section => [label, inCat.filter((i) => k.includes(kindOf(i) ?? '')), c]),
-      ['Other bottoms', inCat.filter((i) => !BOTTOM_GROUPS.some(([k]) => k.includes(kindOf(i) ?? ''))), c]]
+    return [[SHELF_LABEL[c], inCat, c]]
   }).filter(([, l]) => l.length) : [[null, items, null]]
   // All pieces, sorted by color: each category is a two-row shelf that scrolls sideways; See all opens its full grid.
   const shelves = sort === 'color' && cat === 'all' && !q.trim()
@@ -172,7 +175,7 @@ export function ClosetBrowser({ pick, favorites, below }: { pick?: { selected: s
                   <div className="grid grid-cols-8 gap-y-2.5">{COLORS.map((c) => <Swatch key={c} color={c} on={f.colors.includes(c)} onClick={() => flip('colors', c)} className="mx-auto" />)}</div>
                 </div>
                 {row('Material', 'materials', usedMaterials.map((m) => [m, m]))}
-                {row('Dress level', 'levels', Object.entries(DRESS_LABEL) as [DressLevel, string][])}
+                {row('Dress level', 'levels', PICK_LEVELS.map((l) => [l, DRESS_LABEL[l]] as [DressLevel, string]))}
                 {row('Warmth', 'warmth', Object.entries(WARMTH_LABEL) as [Warmth, string][])}
                 {row('Size', 'sizes', usedSizes.map((z) => [z, z]))}
                 {row('Your tags', 'tags', usedTags.map((t) => [t, t]))}
@@ -341,17 +344,23 @@ export function TagItem() {
         <div className="flex flex-col gap-2 rounded-lg bg-surface p-3.5">
           <Eyebrow className="text-[11px]">Dress level · pick all that fit</Eyebrow>
           <div className="flex flex-wrap gap-2">
-            {(Object.entries(DRESS_LABEL) as [DressLevel, string][]).map(([v, l]) => {
+            {PICK_LEVELS.map((v) => {
               const on = it.dressLevels.includes(v)
-              return <Chip key={v} label={l} small selected={on} onClick={() => { const next = on ? it.dressLevels.filter((x) => x !== v) : [...it.dressLevels, v]; if (next.length) set({ dressLevels: next }) }} />
+              return <Chip key={v} label={DRESS_LABEL[v]} small selected={on} onClick={() => set({ dressLevels: on ? it.dressLevels.filter((x) => x !== v) : [...it.dressLevels, v] })} />
             })}
+          </div>
+        </div>
+        <div className="flex flex-col gap-2 rounded-lg bg-surface p-3.5">
+          <Eyebrow className="text-[11px]">Warmth</Eyebrow>
+          <div className="flex flex-wrap gap-2">
+            {(Object.entries(WARMTH_LABEL) as [Warmth, string][]).map(([v, l]) => <Chip key={v} label={l} small selected={it.warmth === v} onClick={() => set({ warmth: v })} />)}
           </div>
         </div>
         {/* Everything else has sensible defaults — tucked away so the screen stays calm. */}
         <div className="flex flex-col rounded-lg bg-surface px-3.5">
         <button onClick={() => setMore(!more)} aria-expanded={more} className="press flex items-center justify-between gap-3 py-3 text-left">
           <span className="min-w-0"><span className="block text-[14px] font-medium">More details</span>
-            <span className="block truncate text-[12px] text-text-muted">{[...(it.materials ?? []), `${WARMTH_LABEL[it.warmth]} warmth`, (it.quantity ?? 1) > 1 ? `×${it.quantity}` : '', ...(it.tags ?? []).map((t) => `#${t}`), it.delicate ? 'Delicate' : ''].filter(Boolean).join(' · ')}</span></span>
+            <span className="block truncate text-[12px] text-text-muted">{[...(it.materials ?? []), (it.quantity ?? 1) > 1 ? `×${it.quantity}` : '', ...(it.tags ?? []).map((t) => `#${t}`), it.delicate ? 'Delicate' : ''].filter(Boolean).join(' · ')}</span></span>
           <span className={`shrink-0 transition-transform ${more ? 'rotate-90' : ''}`}><Icon name="chev" size={20} /></span>
         </button>
         {more && (
@@ -367,7 +376,6 @@ export function TagItem() {
                 {!showAllMaterials && <button onClick={() => setShowAllMaterials(true)} className="px-1.5 text-[13px] font-medium text-text/60 underline underline-offset-2">More</button>}
               </div>
             </div>
-            <DetailRow label="Warmth"><Segmented options={Object.entries(WARMTH_LABEL) as [Warmth, string][]} value={[it.warmth]} onChange={(v) => set({ warmth: v[0] })} /></DetailRow>
             <DetailRow label="How many you own">
               <div className="flex items-center gap-2">
                 <button aria-label="One fewer" onClick={() => set({ quantity: Math.max(1, (it.quantity ?? 1) - 1) })} className="flex h-8 w-8 items-center justify-center rounded-full border border-border text-[16px]">−</button>
@@ -543,13 +551,18 @@ export function ItemDetail() {
   )
 }
 
+/**
+ * Closet audit: goes through every piece, one category after another (Tops → Bottoms → … → Shoes), without
+ * stopping between categories.
+ */
 export function Audit() {
   const { state, saveItem, addGap, update } = useStore()
   const nav = useNavigate()
   const stats = useMemo(() => wearStats(state), [state])
   const cats = CATEGORIES.filter((c) => state.items.some((i) => i.category === c && i.status === 'active' && i.tagged))
-  const [cat, setCat] = useState<Category | undefined>(cats.find((c) => state.items.some((i) => i.category === c && i.status === 'active' && i.tagged && !state.auditDone.includes(i.id))))
-  const inCat = state.items.filter((i) => i.category === cat && i.tagged && (i.status === 'active' || state.auditDone.includes(i.id)))
+  const inCat = state.items
+    .filter((i) => i.tagged && (i.status === 'active' || state.auditDone.includes(i.id)))
+    .sort((a, b) => CATEGORIES.indexOf(a.category) - CATEGORIES.indexOf(b.category))
   const left = inCat.filter((i) => !state.auditDone.includes(i.id) && i.status === 'active')
   const it = left[0]
   const done = (status: Item['status']) => {
@@ -564,14 +577,13 @@ export function Audit() {
     <Screen tabs>
       <div className="flex flex-1 flex-col gap-3.5">
         <BackBar right={it ? 'Skip' : undefined} onRight={() => it && update((s) => ({ ...s, auditDone: [...s.auditDone, it.id] }))} />
-        <div className="no-scrollbar flex gap-2 overflow-x-auto">{cats.map((c) => <Chip key={c} label={CATEGORY_LABEL[c]} selected={cat === c} onClick={() => setCat(c)} small />)}</div>
-        {!cat ? (
+        {!cats.length ? (
           <Empty title="Nothing to audit yet" body="Add and tag a few pieces first." action={<Button to="/closet/add">Add pieces</Button>} />
         ) : !it ? (
-          <Empty title={`${CATEGORY_LABEL[cat]} reviewed`} body="Pick another category, or start a fresh audit pass." action={<Button variant="secondary" onClick={() => update((s) => ({ ...s, auditDone: [] }))}>Start over</Button>} />
+          <Empty title="Closet reviewed" body="Every piece is done. Start a fresh pass any time." action={<Button variant="secondary" onClick={() => update((s) => ({ ...s, auditDone: [] }))}>Start over</Button>} />
         ) : (
           <>
-            <div className="flex flex-col gap-2"><Eyebrow className="text-[11px]">Closet audit · {CATEGORY_LABEL[cat]} · {inCat.length - left.length + 1} of {inCat.length}</Eyebrow><ProgressBar value={(inCat.length - left.length) / inCat.length} /></div>
+            <div className="flex flex-col gap-2"><Eyebrow className="text-[11px]">Closet audit · {CATEGORY_LABEL[it.category]} · {inCat.length - left.length + 1} of {inCat.length}</Eyebrow><ProgressBar value={(inCat.length - left.length) / inCat.length} /></div>
             <Card className="flex flex-col items-center gap-2">
               <span className="flex h-[240px] w-full items-center justify-center rounded-md bg-tile"><ItemImage item={it} size={210} /></span>
               <Heading>{it.name}</Heading>
@@ -583,7 +595,7 @@ export function Audit() {
             <p className="text-center text-[12px] text-text/60">“Need to replace” adds it to your Gaps list.</p>
           </>
         )}
-        {cat && !it && <Button variant="text" onClick={() => nav('/shop/gaps')}>See your gaps</Button>}
+        {cats.length > 0 && !it && <Button variant="text" onClick={() => nav('/shop/gaps')}>See your gaps</Button>}
       </div>
     </Screen>
   )

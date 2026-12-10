@@ -75,6 +75,8 @@ export function Stats() {
             {ALL_CATS.map((c) => (
               <Card key={c} to={`/stats/${c}`} className="!bg-mocha px-2 py-2.5 text-white"><p className="text-[18px] font-semibold">{countPieces(u.active.filter((i) => i.category === c))}</p><p className="text-[11px] text-white/85">{CATEGORY_LABEL[c]}</p></Card>
             ))}
+            {/* Sixth card evens out the 3×2 grid: saved outfits, opening Closet → Outfits */}
+            <Card to="/closet?view=outfits" className="!bg-mocha px-2 py-2.5 text-white"><p className="text-[18px] font-semibold">{state.outfits.filter((o) => o.isFavorite && o.itemIds.length).length}</p><p className="text-[11px] text-white/85">Outfits</p></Card>
           </div>
         </div>
 
@@ -104,6 +106,17 @@ export function Stats() {
             ))}
           </div>
         </Card>
+
+        {u.active.length > 0 && (() => {
+          const toReview = u.active.filter((i) => i.tagged && !state.auditDone.includes(i.id)).length
+          return (
+            <Card to="/closet/audit" className="flex items-center gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brown-soft text-brown"><Icon name="check" size={20} /></span>
+              <div className="min-w-0 flex-1"><Heading size={16}>Closet audit</Heading><p className="text-[13px] text-text/65">{toReview ? `${toReview} ${toReview === 1 ? 'piece' : 'pieces'} to review — keep, donate or replace` : 'All reviewed — start a fresh pass any time'}</p></div>
+              <Icon name="chev" size={20} />
+            </Card>
+          )
+        })()}
       </div>
     </Screen>
   )

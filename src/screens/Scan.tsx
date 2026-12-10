@@ -29,11 +29,11 @@ interface Found {
 }
 const FOUND: Found[] = [
   { key: 'tee', label: 'White tee', box: { x: 0.3, y: 0.235, w: 0.315, h: 0.225 },
-    piece: { name: 'White baby tee', category: 'top', kind: 'Short sleeve', colors: ['White'], materials: ['Cotton'], warmth: 'light', dressLevels: ['casual', 'work'] }, words: /\b(tee|t-shirt|baby)\b/, demoNew: true },
+    piece: { name: 'White baby tee', category: 'top', kind: 'Short sleeve', colors: ['White'], materials: ['Cotton'], warmth: 'light', dressLevels: ['work'] }, words: /\b(tee|t-shirt|baby)\b/, demoNew: true },
   { key: 'jeans', label: 'Wide-leg jeans', box: { x: 0.265, y: 0.42, w: 0.35, h: 0.475 },
-    piece: { name: 'Wide-leg jeans', category: 'bottom', kind: 'Jeans', colors: ['Blue'], materials: ['Denim'], warmth: 'mid', dressLevels: ['casual'] }, words: /wide|baggy|relaxed|hollister/, needWords: true },
+    piece: { name: 'Wide-leg jeans', category: 'bottom', kind: 'Jeans', colors: ['Blue'], materials: ['Denim'], warmth: 'mid', dressLevels: [] }, words: /wide|baggy|relaxed|hollister/, needWords: true },
   { key: 'shoes', label: 'Sneakers', box: { x: 0.21, y: 0.86, w: 0.35, h: 0.087 },
-    piece: { name: 'Samba sneakers', brand: 'Adidas', category: 'shoes', kind: 'Sneakers', colors: ['White', 'Black'], materials: ['Leather', 'Suede'], warmth: 'mid', dressLevels: ['casual'] }, words: /samba|adidas/, demoNew: true },
+    piece: { name: 'Samba sneakers', brand: 'Adidas', category: 'shoes', kind: 'Sneakers', colors: ['White', 'Black'], materials: ['Leather', 'Suede'], warmth: 'mid', dressLevels: [] }, words: /samba|adidas/, demoNew: true },
 ]
 
 /** Cuts one found piece out of the outfit photo (a little extra room around it). */

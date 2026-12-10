@@ -1,4 +1,4 @@
-import { isSweater, kindOf, slotOf, type Activity, type DayType, type DressLevel, type Item, type Slot, type State } from './types'
+import { DRESS_LABEL, isSweater, levelsOf, kindOf, slotOf, type Activity, type DayType, type DressLevel, type Item, type Slot, type State } from './types'
 import type { DayWeather } from './weather'
 import { isRainy, isSnowy } from './weather'
 import { addDays, dow, monday } from './dates'
@@ -45,8 +45,11 @@ function dressLevels(dayType: DayType, activities: Activity[]): DressLevel[] {
 export function autoSuggests(s: State, date: string) {
   if (s.skipped.includes(date)) return false
   const { dayType, activities } = dayInfo(s, date)
-  return dayType === 'work' || activities.length > 0
+  // Only for work, special occasions and the gym (2026-12-08) — everyday off days the owner dresses for on their own.
+  return dayType === 'work' || activities.some((a) => AUTO_ACTIVITIES.includes(a))
 }
+/** Off-day activities that get an outfit suggested on their own. Brunch, errands, lounging and game day don't. */
+const AUTO_ACTIVITIES: Activity[] = ['Going out', 'Gym']
 
 export interface Suggestion { itemIds: string[]; reason: string; missing: string[]; occasion: string }
 
@@ -89,7 +92,7 @@ export function suggest(s: State, date: string, w: DayWeather | undefined, exclu
 
   const score = (i: Item) => {
     const st = stats.get(i.id)
-    const best = Math.min(...i.dressLevels.map((l) => (levels.includes(l) ? levels.indexOf(l) : 9)))
+    const best = Math.min(...levelsOf(i).map((l) => (levels.includes(l) ? levels.indexOf(l) : 9)))
     let sc = (st?.times ?? 0) * 10 + best * 5 // least-worn first, best dress level first
     if (isSweater(i)) sc += cold ? -6 : hot ? 12 : 0 // sweaters on cold days, not hot ones
     if (cold && i.warmth === 'light' && i.category !== 'shoes') sc += 6
@@ -97,7 +100,7 @@ export function suggest(s: State, date: string, w: DayWeather | undefined, exclu
     if (st?.last) sc -= Math.min(30, (Date.parse(date) - Date.parse(st.last)) / 86400000) / 3
     return sc
   }
-  const fits = (i: Item) => i.dressLevels.some((l) => levels.includes(l))
+  const fits = (i: Item) => levelsOf(i).some((l) => levels.includes(l))
   const pick = (cat: Slot | Slot[], extra?: (i: Item) => boolean): Item | undefined => {
     const cats = Array.isArray(cat) ? cat : [cat]
     const ok = (i: Item) => cats.includes(slotOf(i)) && fits(i) && (!extra || extra(i))
@@ -109,15 +112,27 @@ export function suggest(s: State, date: string, w: DayWeather | undefined, exclu
   const levelWord = dayType === 'work' ? 'work' : levels[0] === 'going-out' ? 'going-out' : levels[0] === 'athletic' ? 'gym' : 'casual'
   const ok = (slot: Slot) => (i: Item) => slotOf(i) === slot && fits(i)
   // A recent piece or a style clash isn't ruled out — it just loses to any outfit without one.
-  const cost = (i: Item) => score(i) + (recent.has(i.id) ? 1000 : 0)
+  // When everything that fits has been used already, repeat the one used longest ago (and least often), so a
+  // week with few work shoes rotates them instead of suggesting the same pair every day.
+  const repeatCost = (id: string) => {
+    const d = [...(uses.get(id) ?? [])].sort().pop()
+    const daysAgo = d ? (Date.parse(date) - Date.parse(d)) / 86400000 : 99
+    return 1000 + (uses.get(id)?.size ?? 0) * 30 + Math.max(0, 14 - daysAgo) * 20
+  }
+  const cost = (i: Item) => score(i) + (recent.has(i.id) ? repeatCost(i.id) : 0)
 
-  // The top layer: any top on its own, or a tank with a sweater over it (tanks are for layering, never alone).
+  // The top layer: any top on its own, or a sweater with a tank under it. A sweater always gets a tank (2026-12-08),
+  // and tanks are never worn alone. Tanks may repeat — a fresh one is preferred, but a recent one only costs a little
+  // (not the full repeat penalty), so the sweaters and bottoms still rotate every day.
   const tops = pool.filter(ok('top'))
-  const sweaters = tops.filter(isSweater)
+  const tanks = tops.filter(isTank)
+  const tankCost = (t: Item) => score(t) * 0.3 + (uses.get(t.id)?.size ?? 0) * 8
   const uppers: { items: Item[]; cost: number }[] = []
   for (const t of tops) {
-    if (!isTank(t)) uppers.push({ items: [t], cost: cost(t) })
-    else for (const sw of sweaters) uppers.push({ items: [t, sw], cost: Math.min(cost(t), cost(sw)) - 0.5 }) // the layered look wins over the sweater alone
+    if (isTank(t)) continue
+    if (!isSweater(t)) uppers.push({ items: [t], cost: cost(t) })
+    else if (tanks.length) for (const tk of tanks) uppers.push({ items: [tk, t], cost: cost(t) + tankCost(tk) })
+    else uppers.push({ items: [t], cost: cost(t) + 50 }) // no tank to wear under it: allowed, listed as missing below
   }
   if (!uppers.length) for (const t of tops) uppers.push({ items: [t], cost: cost(t) }) // only tanks: better than nothing
 
@@ -137,24 +152,31 @@ export function suggest(s: State, date: string, w: DayWeather | undefined, exclu
     chosen.push(...one)
   }
   if (chosen.some(isTank) && !chosen.some(isSweater)) missing.push('a sweater to layer over a tank')
+  if (chosen.some(isSweater) && !chosen.some(isTank)) missing.push('a tank to wear under the sweater')
 
   const bestWith = (list: Item[]) => [...list].sort((a, b) => cost(a) + (clashes([...chosen, a]) ? 10000 : 0) - cost(b) - (clashes([...chosen, b]) ? 10000 : 0))[0]
   const shoes = bestWith(pool.filter(ok('shoes')))
   if (shoes) chosen.push(shoes); else missing.push(`${levelWord} shoes`)
 
-  // Jackets in the closet are style pieces, not weather gear: your everyday coat goes on top when it's cold or rainy,
-  // and it isn't logged. So a jacket is an optional layer on cooler days (under 65°) — only one you haven't worn
-  // recently, never a repeat, never one that breaks a style rule, and never "missing" if there isn't one.
-  const jacketDay = high !== undefined && high < 65
-  const outer = jacketDay ? bestWith(fresh.filter((i) => ok('outerwear')(i) && !clashes([...chosen, i]))) : undefined
-  if (outer) chosen.push(outer)
+  // Jackets are never suggested — you add one yourself (Change it / the Canvas) if you want it. Your everyday coat
+  // goes on top when it's cold or rainy and isn't logged, so the reason line just reminds you to grab it.
 
   // Reason line
   let reason = ''
   if (high !== undefined) reason = `${high}°${rain ? ' and rain' : ''} — ${cold || rain ? 'grab your coat' : hot ? 'keeping it light' : 'no coat needed'}.`
-  const repeats = chosen.filter((i) => recent.has(i.id))
+  const repeats = chosen.filter((i) => recent.has(i.id) && !isTank(i))
   if (chosen.some(isTank) && chosen.some(isSweater)) reason += ' Tank layered under the sweater.'
-  reason += repeats.length ? ` Repeats ${repeats.map((r) => r.name.toLowerCase()).join(', ')} — add more pieces for more variety.` : chosen.length ? ` Nothing here was worn in the last ${s.profile.repeatDays} days.` : ''
+  // Say why a piece repeats: it's the only one that fits, the others are used already, or the others clash.
+  const NOUN: Record<Slot, string> = { top: 'tops', bottom: 'bottoms', outerwear: 'jackets', shoes: 'shoes' }
+  const levelNames = levels.map((l) => DRESS_LABEL[l]).join(' or ')
+  const why = (r: Item) => {
+    const slot = slotOf(r)
+    const others = pool.filter((i) => i.id !== r.id && ok(slot)(i))
+    if (!others.length) return `it’s the only ${NOUN[slot] === 'shoes' ? 'pair' : 'piece'} tagged ${levelNames} — tag more ${NOUN[slot]} ${levelNames} to mix it up`
+    if (others.every((i) => recent.has(i.id))) return `your other ${levelWord} ${NOUN[slot]} are already used ${dayType === 'work' ? 'this week' : 'lately'}`
+    return `your other ${NOUN[slot]} don’t go with this outfit`
+  }
+  reason += repeats.length ? ' ' + repeats.map((r) => `${r.name} again — ${why(r)}.`).join(' ') : chosen.length ? ` Nothing here was worn in the last ${s.profile.repeatDays} days.` : ''
 
   return { itemIds: chosen.map((i) => i.id), reason: reason.trim(), missing, occasion: occasionLabel(s, date) }
 }
@@ -163,7 +185,8 @@ export function suggest(s: State, date: string, w: DayWeather | undefined, exclu
  * Style rules — the fashion basics Capsule follows when it puts pieces together (CLAUDE.md, "Style rules").
  * Each piece's main color is its first color tag.
  *  - Black and navy never go together: too close to read as a choice, so it looks like a mismatch.
- *  - Tanks (Top · Tank) are a layering piece: suggested only under a sweater. Athletic tanks are fine alone.
+ *  - Tanks (Top · Tank) are a layering piece: suggested only under a sweater, and every sweater gets one (they may repeat).
+ *    Athletic tanks are fine alone.
  *  - One pattern per outfit — two patterns compete.
  *  - No denim on denim: one denim piece per outfit (jeans or a denim top or jacket, not both).
  *  - One statement color: at most one bold color; the rest are neutrals (white, cream, tan, brown, gray, silver,

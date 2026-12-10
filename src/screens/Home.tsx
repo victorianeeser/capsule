@@ -94,7 +94,6 @@ function OutfitCard({ when, weather, occasion, date, itemIds, layout, reason, mi
       </div>
       {quiet}
       {!quiet && items.length > 0 && <OutfitTile itemIds={itemIds} layout={layout} />}
-      {reason && <p className="text-[13px] leading-[1.4] text-text/70">{reason}</p>}
       {missing.length > 0 && <MissingPieces missing={missing} />}
       {!quiet && <div className="flex gap-2.5">{actions}</div>}
       {!quiet && skip}

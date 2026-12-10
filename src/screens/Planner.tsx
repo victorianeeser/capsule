@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { BackBar, Button, Card, Chip, CircleButton, Eyebrow, FabButton, Header, Icon, Pill, Screen, Title, Toggle } from '../ui'
 import { useStore } from '../lib/store'
-import { ACTIVITIES, SWATCH, isSweater, slotOf, type Activity, type Item, type Placed, type PlannedOutfit } from '../lib/types'
+import { ACTIVITIES, SWATCH, isSweater, kindOf, slotOf, type Activity, type Item, type Placed, type PlannedOutfit } from '../lib/types'
 import { addDays, dayShort, fmtLong, fmtShort, iso, monday, monthTitle, parse, weekStart } from '../lib/dates'
 import { autoSuggests, dayInfo, occasionLabel } from '../lib/suggest'
 import { deg, isRainy, condition } from '../lib/weather'
@@ -142,7 +142,6 @@ function PlannedCard({ p }: { p: PlannedOutfit }) {
       )}
       <OutfitTile itemIds={o.itemIds} layout={o.layout} />
       <div className="flex flex-col gap-1 px-1" onClick={(e) => e.stopPropagation()}>
-        {p.reason && <p className="text-[12px] text-text/70">{p.reason}</p>}
         <input value={note} onChange={(e) => setNoteText(e.target.value)} onBlur={() => setNote(p.id, note)} placeholder="Add a note…" className="bg-transparent text-[15px] outline-none placeholder:text-text/55" />
       </div>
     </div>
@@ -190,7 +189,6 @@ function SuggestionCard({ date }: { date: string }) {
       </div>
       <OutfitTile itemIds={s.itemIds} />
       <div className="flex flex-col gap-2">
-        {s.reason && <p className="text-[12px] text-text/70">{s.reason}</p>}
         {s.missing.length > 0 && <MissingPieces missing={s.missing} />}
         {s.itemIds.length > 0 && (
           <div className="flex gap-2.5">
@@ -269,8 +267,20 @@ const swatchStyle = (c: string): React.CSSProperties =>
 const ordered = (items: Item[], ids: string[]) => ids.map((id) => items.find((i) => i.id === id)).filter(Boolean).sort((a, b) => layer(a!) - layer(b!)) as Item[]
 /** A day's strip, row by row: the hand-edited palette if there is one, otherwise each piece's photo color (or its tag colors). */
 function stripRows(items: Item[], p: PlannedOutfit, ids: string[]): string[][] {
-  if (p.palette?.length) return p.palette.map((c) => [c])
-  return ordered(items, ids).map((it) => (it.swatch ? [it.swatch] : it.colors.length ? it.colors : ['']))
+  if (p.palette?.length) return p.palette.slice(0, MAX_COLORS).map((c) => [c])
+  return colorPieces(ordered(items, ids)).map((it) => (it.swatch ? [it.swatch] : it.colors.length ? it.colors : ['']))
+}
+/** A day shows three colors at most. With more pieces, the tank under a sweater goes first, then extra tops under the outer layer, then the rest from the bottom. */
+const MAX_COLORS = 3
+function colorPieces(pieces: Item[]): Item[] {
+  let p = pieces
+  if (p.length > MAX_COLORS && p.some(isSweater)) p = p.filter((i) => !(i.category === 'top' && kindOf(i) === 'Tank'))
+  while (p.length > MAX_COLORS) {
+    const tops = p.filter((i) => slotOf(i) === 'top' || slotOf(i) === 'outerwear')
+    if (tops.length < 2) break
+    p = p.filter((i) => i !== tops[tops.length - 1]) // keep the outermost layer, drop the one under it
+  }
+  return p.slice(0, MAX_COLORS)
 }
 
 
@@ -299,17 +309,18 @@ export function OutfitColors() {
   const [msg, setMsg] = useState('')
   const adding = useRef<number | null>(null) // index of the block the color picker is filling in
   if (!p || !o) return <Screen><BackBar /><Empty title="Not found" body="This outfit is no longer planned." /></Screen>
-  const auto = pieces.map((it) => it.swatch ?? it.colors[0] ?? '')
-  const colors = p.palette?.length ? p.palette : auto
+  const auto = colorPieces(pieces).map((it) => it.swatch ?? it.colors[0] ?? '')
+  const colors = p.palette?.length ? p.palette.slice(0, MAX_COLORS) : auto
+  const full = colors.length >= MAX_COLORS
   const save = (next: string[]) => setPalette(p.id, next)
   const put = (c: string) => {
-    if (sel !== null) { const next = [...colors]; next[sel] = c; save(next) } else { save([...colors, c]); setSel(colors.length) }
+    if (sel !== null) { const next = [...colors]; next[sel] = c; save(next) } else if (full) { setMsg('Three colors a day. Tap one on the right to replace it.'); return } else { save([...colors, c]); setSel(colors.length) }
     setMsg('')
   }
   // The color picker fires many changes while you drag: the first one adds a block, the rest update that same block.
   const add = (c: string) => {
     if (adding.current !== null && adding.current < colors.length) { const next = [...colors]; next[adding.current] = c; save(next) }
-    else { adding.current = colors.length; save([...colors, c]); setSel(colors.length) }
+    else if (!full) { adding.current = colors.length; save([...colors, c]); setSel(colors.length) }
     setMsg('')
   }
   const pick = (e: React.MouseEvent) => { const c = colorAt(e.clientX, e.clientY); if (c) put(c); else setMsg('Tap right on a piece to pull its color.') }
@@ -331,7 +342,7 @@ export function OutfitColors() {
             ))}
           </div>
         </div>
-        <p className="text-[13px] leading-[1.4] text-text-muted">{msg || (sel === null ? 'Tap the outfit to add a color straight from the photo. Tap a color on the right to change or remove it.' : 'Tap the outfit to replace the selected color, or pick one below.')}</p>
+        <p className="text-[13px] leading-[1.4] text-text-muted">{msg || (sel === null ? (full ? 'Three colors a day. Tap a color on the right to change or remove it.' : 'Tap the outfit to add a color straight from the photo. Tap a color on the right to change or remove it.') : 'Tap the outfit to replace the selected color, or pick one below.')}</p>
         <div className="flex flex-wrap gap-2">
           {sel !== null && (
             <label className="press flex cursor-pointer items-center gap-1.5 rounded-full border border-border px-3.5 py-2 text-[13px] font-medium">
@@ -339,10 +350,10 @@ export function OutfitColors() {
               <input type="color" className="sr-only" value={toHex(colors[sel])} onChange={(e) => put(e.target.value.toUpperCase())} />
             </label>
           )}
-          <label className="press flex cursor-pointer items-center gap-1.5 rounded-full border border-border px-3.5 py-2 text-[13px] font-medium">
+          {!full && <label className="press flex cursor-pointer items-center gap-1.5 rounded-full border border-border px-3.5 py-2 text-[13px] font-medium">
             <Icon name="plus" size={16} />Add color
             <input type="color" className="sr-only" value={toHex(adding.current !== null ? colors[adding.current] ?? '#9C9993' : '#9C9993')} onClick={() => { adding.current = null }} onChange={(e) => add(e.target.value.toUpperCase())} />
-          </label>
+          </label>}
           {sel !== null && <button onClick={remove} className="press rounded-full border border-border px-3.5 py-2 text-[13px] font-medium">Remove</button>}
           {p.palette?.length ? <button onClick={() => { setSel(null); setPalette(p.id, undefined) }} className="press rounded-full px-3.5 py-2 text-[13px] font-medium text-text/70 underline underline-offset-2">Reset to photo colors</button> : null}
         </div>
@@ -575,21 +586,16 @@ export function AddClothes() {
   const nav = useNavigate()
   const { draft, toggle } = useDraft()
   return (
-    <Screen dark pad={false}>
-      <div className="flex h-[110px] shrink-0 items-start justify-between rounded-t-[28px] bg-[#8D857B] p-[18px] opacity-80">
-        <span className="h-10 w-10 rounded-full bg-[#B0A99F]" />
-        <span className="rounded-full bg-primary/70 px-4 py-2.5 text-[15px] font-semibold text-cloud/70">Next →</span>
+    // A full page (2026-12-08; was a bottom sheet over the canvas): the closet view, tap pieces to select, Done returns to the canvas.
+    <Screen pad={false}>
+      <div className="flex flex-1 flex-col gap-3.5 px-5 pt-1 pb-4 [&>*]:shrink-0">
+        <BackBar label="Outfit" />
+        <Title>Add clothes</Title>
+        <ClosetBrowser pick={{ selected: draft.itemIds, onToggle: toggle }} />
       </div>
-      <div className="-mt-3 flex min-h-0 flex-1 flex-col rounded-t-[26px] bg-bg">
-        <div className="flex justify-center pt-2.5 pb-3"><span className="h-[5px] w-10 rounded-full bg-border" /></div>
-        <div className="no-scrollbar flex flex-1 flex-col gap-3.5 overflow-y-auto px-5 pb-4 [&>*]:shrink-0">
-          <ClosetBrowser pick={{ selected: draft.itemIds, onToggle: toggle }}
-            below={<Link to="/closet/add" className="press flex h-11 items-center justify-center gap-1.5 rounded-full border-[1.2px] border-dashed border-accent text-[14px] font-medium"><Icon name="plus" size={18} />Add pieces</Link>} />
-        </div>
-        <div className="flex items-center justify-between border-t border-border px-5 py-3">
-          <span className="text-[16px] font-medium">{draft.itemIds.length} selected</span>
-          <Button full={false} onClick={() => nav(-1)}>Done</Button>
-        </div>
+      <div className="sticky bottom-0 z-10 flex items-center justify-between border-t border-border bg-bg px-5 py-3">
+        <span className="text-[16px] font-medium">{draft.itemIds.length} selected</span>
+        <Button full={false} onClick={() => nav(-1)}>Done</Button>
       </div>
     </Screen>
   )
@@ -679,6 +685,7 @@ export function OffDay() {
 export function PlanWeek() {
   const { state, suggestFor, plan, setDraft, today, weatherFor } = useStore()
   const nav = useNavigate()
+  const location = useLocation() // the router's path, without the /capsule/ base on GitHub Pages
   const d = parse(today).getDay()
   const mon = monday(d === 0 || d === 6 ? addDays(today, d === 6 ? 2 : 1) : today)
   const dates = [0, 1, 2, 3, 4].map((i) => addDays(mon, i))

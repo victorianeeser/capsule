@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ensureImageUrl, imageUrl, loadImage, onImageChange } from './lib/db'
 import { dominantColor } from './lib/color'
-import { KIND_FOR, isSweater, slotOf, type Item, type Placed } from './lib/types'
+import { KIND_FOR, isSweater, kindOf, slotOf, type Item, type Placed } from './lib/types'
 import { Garment, Icon } from './ui'
 import { Link } from 'react-router'
 import { useStore } from './lib/store'
@@ -49,13 +49,14 @@ const CLOTHES: Record<number, Slot[]> = {
   1: [[20, 20, 180]],                                                   // dress
   2: [[20, 30, 150], [175, 90, 160]],                                   // top · bottom
   3: [[10, 30, 140], [155, 20, 130], [160, 140, 140]],                  // outer · top · bottom
-  4: [[10, 30, 130], [150, 10, 110], [155, 115, 140], [270, 20, 60]],   // outer · sweater/top · bottom · extra
+  4: [[0, 30, 130], [135, 10, 115], [250, 30, 90], [165, 140, 145]],   // outer · sweater · top layered under it (tank) · bottom
 }
 /** Where the shoe pair sits for each number of clothing pieces (second shoe = flipped copy just below). */
-const SHOES: Record<number, Slot> = { 0: [60, 40, 140], 1: [205, 140, 100], 2: [40, 190, 100], 3: [25, 180, 95], 4: [25, 170, 95] }
+const SHOES: Record<number, Slot> = { 0: [60, 40, 140], 1: [205, 140, 100], 2: [40, 190, 100], 3: [25, 180, 95], 4: [20, 185, 100] }
 // outer layer, then sweaters, then other tops, then bottoms
 const layerOf = (i: Item) => (slotOf(i) === 'outerwear' ? 0 : isSweater(i) ? 1 : slotOf(i) === 'top' ? 2 : 3)
 const BOTTOM_SCALE = 1.5
+const TOP_SCALE: Record<string, number> = { Tank: 0.75, 'Short sleeve': 0.88 }
 export function autoLayout(items: Item[]): Placed[] {
   const shoes = items.filter((i) => i.category === 'shoes')
   const clothes = items.filter((i) => i.category !== 'shoes').sort((a, b) => layerOf(a) - layerOf(b)).slice(0, 5)
@@ -66,6 +67,11 @@ export function autoLayout(items: Item[]): Placed[] {
     // Give them a bigger square — same center across, same top edge — so legs come in at a believable length.
     // (Photos only: the demo silhouettes are already drawn full-size.)
     if (slotOf(it) === 'bottom' && it.imageId) { const big = Math.round(s * BOTTOM_SCALE); return { itemId: it.id, key: `${it.id}-a`, x: x - (big - s) / 2, y, s: big } }
+    // Tanks and tees are smaller than a sweater or long sleeve in real life (no sleeves, shorter), so drawn in the
+    // same square they look oversized next to a cardigan. Shrink them, same center across, bottom edge kept so they
+    // still sit just above the bottoms.
+    const f = TOP_SCALE[kindOf(it) ?? ''] ?? 1
+    if (slotOf(it) === 'top' && !isSweater(it) && f < 1) { const small = Math.round(s * f); return { itemId: it.id, key: `${it.id}-a`, x: x + (s - small) / 2, y: y + (s - small), s: small } }
     return { itemId: it.id, key: `${it.id}-a`, x, y, s }
   })
   shoes.slice(0, 1).forEach((it) => {

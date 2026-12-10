@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { migrateItem, moveToAthletic, type Activity, type Category, type DayType, type Draft, type Gap, type Item, type Outfit, type PlannedOutfit, type Profile, type State, type Wish } from './types'
-import { eraseAll, invalidateImage, loadImage, loadState, saveImage, saveState, deleteImage } from './db'
+import { eraseAll, invalidateImage, keepStorage, loadImage, loadState, readBackup, restoreBackup, saveImage, saveState, deleteImage } from './db'
 import { cutOut, hasTransparency, prepareCutout, shrink } from './images'
 import { toast } from './toast'
 import { getForecast, type DayWeather, type Forecast } from './weather'
@@ -30,6 +30,17 @@ const DEFAULT_PROFILE: Profile = {
 }
 const EMPTY: State = { version: 2, profile: DEFAULT_PROFILE, items: [], outfits: [], planned: [], days: [], wear: [], gaps: [], wishlist: [], auditDone: [], skipped: [] }
 
+/** Brings saved data (from this device or a closet file) up to date with the current app. */
+function normalize(saved: State): State {
+  const s = dropScanLeftovers(saved)
+  return {
+    ...EMPTY, ...s,
+    items: (s.items ?? []).map(migrateItem).map((i) => ((s.version ?? 1) < 2 ? moveToAthletic(i) : i)), version: 2,
+    planned: (s.planned ?? []).map((p) => (p.occasion?.startsWith('Work day') ? { ...p, occasion: 'Work' } : p)), // the tag is just "Work" now (2026-12-01)
+    profile: { ...DEFAULT_PROFILE, ...s.profile },
+  }
+}
+
 export interface PhotoQueue { total: number; done: number; modelPct: number; failed: number }
 
 function useStoreValue() {
@@ -41,7 +52,7 @@ function useStoreValue() {
   stateRef.current = state
 
   // Load once, then save (debounced) on every change.
-  useEffect(() => { loadState().then((s) => { if (s) s = dropScanLeftovers(s); if (s) setState({ ...EMPTY, ...s, items: (s.items ?? []).map(migrateItem).map((i) => ((s!.version ?? 1) < 2 ? moveToAthletic(i) : i)), version: 2, planned: (s.planned ?? []).map((p) => (p.occasion?.startsWith('Work day') ? { ...p, occasion: 'Work' } : p)) /* the tag is just "Work" now (2026-12-01) */, profile: { ...DEFAULT_PROFILE, ...s.profile } }); setReady(true) }) }, [])
+  useEffect(() => { keepStorage(); loadState().then((s) => { if (s) setState(normalize(s)); setReady(true) }) }, [])
   useEffect(() => {
     if (!ready) return
     const t = setTimeout(() => saveState(state), 250)
@@ -130,7 +141,7 @@ function useStoreValue() {
       const alreadyCut = await hasTransparency(f).catch(() => false)
       await saveImage(imageId, alreadyCut ? await prepareCutout(f) : await shrink(f))
       const sourceName = 'name' in f ? (f as File).name : undefined
-      const item: Item = { id: uid(), name: 'New piece', category: 'top', colors: [], warmth: 'mid', dressLevels: ['casual'], context: 'both', delicate: false, status: 'active', tagged: false, imageId, processing: !alreadyCut, createdAt: new Date().toISOString(), sourceName, ...fromFilename(sourceName), ...overrides }
+      const item: Item = { id: uid(), name: 'New piece', category: 'top', colors: [], warmth: 'mid', dressLevels: [], context: 'both', delicate: false, status: 'active', tagged: false, imageId, processing: !alreadyCut, createdAt: new Date().toISOString(), sourceName, ...fromFilename(sourceName), ...overrides }
       created.push(item)
       if (!alreadyCut) toCut.push(item)
     }
@@ -153,7 +164,9 @@ function useStoreValue() {
     const s = stateRef.current
     const ahead: Ahead[] = []
     const t = today()
-    for (let d = date > addDays(t, 7) ? addDays(date, -7) : t; d < date; d = addDays(d, 1)) {
+    // Always start from today (up to 8 weeks out), so every day sees the same earlier suggestions. Starting a week back
+    // for far days gave each day its own version of the week, and next week's days could repeat each other (2026-12-08).
+    for (let d = date > addDays(t, 56) ? addDays(date, -14) : t; d < date; d = addDays(d, 1)) {
       if (!autoSuggests(s, d) || s.planned.some((p) => p.date === d)) continue
       ahead.push({ date: d, itemIds: suggest(s, d, weatherFor(d), undefined, ahead).itemIds })
     }
@@ -254,12 +267,21 @@ function useStoreValue() {
   /* ---------------- profile & data ---------------- */
   const setProfile = useCallback((p: Partial<Profile>) => update((s) => ({ ...s, profile: { ...s.profile, ...p } })), [update])
   const resetAll = useCallback(async () => { await eraseAll(); localStorage.removeItem('capsule:weather'); setState(EMPTY) }, [])
+  /** Load a closet file: replaces everything on this device. Returns how many pieces it had. */
+  const loadBackup = useCallback(async (file: Blob) => {
+    const b = await readBackup(file)
+    await restoreBackup(b)
+    const next = normalize(b.state)
+    await saveState(next)
+    setState(next)
+    return next.items.length
+  }, [])
   const loadDemo = useCallback(() => update((s) => ({ ...s, items: [...demoItems(), ...s.items] })), [update])
 
   return {
     state, ready, forecast, queue, weatherFor, update,
     addPhotos, recutItem, replacePhoto, saveItem, deleteItem, suggestFor, plan, unplan, setNote, setDay, toggleWore, setDraft, toggleSkip, removeFavorite, saveFavorite, updateOutfit, saveOutfitPhoto, setItemSwatch, setPalette,
-    addGap, toggleGap, removeGap, addWish, removeWish, setProfile, resetAll, loadDemo,
+    addGap, toggleGap, removeGap, addWish, removeWish, setProfile, resetAll, loadDemo, loadBackup,
     today: today(), tomorrow: addDays(today(), 1),
   }
 }
@@ -283,7 +305,7 @@ function dropScanLeftovers(s: State): State {
 /** Silhouette closet for demos (Settings → Load demo closet). */
 function demoItems(): Item[] {
   const mk = (name: string, category: Category, color: string, warmth: Item['warmth'], dressLevel: Item['dressLevels'][number], context: Item['context'], demoKind: NonNullable<Item['demoKind']>): Item =>
-    ({ id: uid(), name, category, colors: [color], warmth, dressLevels: [dressLevel], context, delicate: false, status: 'active', tagged: true, demoKind, createdAt: new Date().toISOString() })
+    ({ id: uid(), name, category, colors: [color], warmth, dressLevels: dressLevel === 'casual' ? [] : [dressLevel], context, delicate: false, status: 'active', tagged: true, demoKind, createdAt: new Date().toISOString() })
   return [
     mk('Cream knit sweater', 'top', 'Cream', 'warm', 'work', 'both', 'knit'),
     mk('Black tee', 'top', 'Black', 'light', 'casual', 'both', 'top'),

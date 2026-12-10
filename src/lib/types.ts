@@ -68,6 +68,7 @@ export interface Profile {
   repeatDays: number      // don't repeat a piece within N days
   firstPiecesGoal: number
   theme?: 'light' | 'dark' | 'system'   // Settings → Appearance (default light)
+  lastBackup?: string     // when a closet file was last saved (Settings → Your data)
 }
 
 /** In-progress outfit while moving through Add outfit → Canvas → Details. */
@@ -91,6 +92,16 @@ export interface State {
 export const CATEGORY_LABEL: Record<Category, string> = { top: 'Tops', bottom: 'Bottoms', athletic: 'Athletic', outerwear: 'Outerwear', shoes: 'Shoes' }
 export const CATEGORY_ONE: Record<Category, string> = { top: 'Top', bottom: 'Bottom', athletic: 'Athletic', outerwear: 'Outerwear', shoes: 'Shoes' }
 export const DRESS_LABEL: Record<DressLevel, string> = { casual: 'Casual', work: 'Work', 'going-out': 'Going out', athletic: 'Athletic' }
+/** The dress levels you can pick on a piece. Casual was removed as a choice (2026-12-08): everyday wear is the default. */
+export const PICK_LEVELS: DressLevel[] = ['work', 'going-out', 'athletic']
+/**
+ * The levels a piece fits, Casual included: a piece is everyday (casual) wear unless it's tagged only Going out
+ * and/or Athletic (heels, gym leggings). No level picked = everyday.
+ */
+export function levelsOf(i: Item): DressLevel[] {
+  const picked = i.dressLevels.filter((l) => l !== 'casual')
+  return !picked.length || picked.includes('work') ? [...picked, 'casual'] : picked
+}
 export const WARMTH_LABEL: Record<Warmth, string> = { light: 'Light', mid: 'Mid', warm: 'Warm' }
 export const CONTEXT_LABEL: Record<Context, string> = { work: 'Work', weekend: 'Weekend', both: 'Both' }
 /** Color tags in rainbow order, then neutrals, metallics and Pattern. (Denim is a material now.) */
@@ -104,7 +115,7 @@ export const SIZES_FOR = (c: Category): string[] => (c === 'shoes' ? ['8', '9', 
 export const NUMBER_SIZES_FOR = (c: Category): string[] => (c === 'bottom' ? ['0', '2', '4', '6'] : [])
 /** Types within each category, lightest → heaviest. Closet → Sort by Color walks them in this order inside each color. */
 export const KINDS: Record<Category, string[]> = {
-  top: ['Tank', 'Short sleeve', 'Long sleeve', 'Sweater'],
+  top: ['Tank', 'Short sleeve', 'Long sleeve', 'Blouse', 'Sweater'],
   bottom: ['Skirt', 'Pants', 'Jeans'],
   athletic: ['Tank', 'Short sleeve', 'Long sleeve', 'Shorts', 'Leggings', 'Sweatpants'],
   outerwear: ['Vest', 'Blazer', 'Jacket', 'Coat', 'Puffer'],
@@ -112,7 +123,7 @@ export const KINDS: Record<Category, string[]> = {
 }
 /** Words in a piece's name that give away its type, for pieces you haven't picked one for. */
 const KIND_WORDS: Record<Category, [RegExp, string][]> = {
-  top: [[/sweater|cardi|knit|crewneck|pullover|hood|turtle|sweatshirt/, 'Sweater'], [/tank|cami|halter|tube/, 'Tank'], [/long ?sleeve|button|blouse|shirt jacket|oxford|henley/, 'Long sleeve'], [/tee|t-shirt|short ?sleeve|polo|baby tee/, 'Short sleeve']],
+  top: [[/sweater|cardi|knit|crewneck|pullover|hood|turtle|sweatshirt/, 'Sweater'], [/tank|cami|halter|tube/, 'Tank'], [/blouse|button.?(down|up)|peasant/, 'Blouse'], [/long ?sleeve|button|shirt jacket|oxford|henley/, 'Long sleeve'], [/tee|t-shirt|short ?sleeve|polo|baby tee/, 'Short sleeve']],
   bottom: [[/skirt|skort/, 'Skirt'], [/jean|denim/, 'Jeans'], [/pant|trouser|slack|chino|cargo/, 'Pants']],
   athletic: [[/sweat|jogger/, 'Sweatpants'], [/legging|bike short/, 'Leggings'], [/short/, 'Shorts'], [/tank|bra|cami/, 'Tank'], [/long ?sleeve|quarter|zip/, 'Long sleeve'], [/tee|t-shirt|short ?sleeve/, 'Short sleeve']],
   outerwear: [[/puffer|parka|down/, 'Puffer'], [/coat|trench/, 'Coat'], [/blazer/, 'Blazer'], [/vest/, 'Vest'], [/jacket|bomber|shacket/, 'Jacket']],
@@ -155,7 +166,8 @@ export function migrateItem(i: Item & { dressLevel?: DressLevel; color?: string 
     // Sweaters became a type of Top (2026-12-06): Top · Sweater.
     category: (rest.category as string) === 'lounge' ? 'bottom' : ['accessory', 'dress', 'sweater'].includes(rest.category as string) ? 'top' : rest.category,
     kind: (rest.category as string) === 'sweater' ? 'Sweater' : rest.kind,
-    dressLevels: Array.isArray(i.dressLevels) && i.dressLevels.length ? i.dressLevels : [dressLevel ?? 'casual'],
+    // Casual is no longer a choice (2026-12-08): it's dropped from saved pieces; everyday wear is the default (see levelsOf).
+    dressLevels: (Array.isArray(i.dressLevels) ? i.dressLevels : dressLevel ? [dressLevel] : []).filter((l) => l !== 'casual'),
     // "Denim" used to be a color: it becomes Blue + the Denim material. "Mustard" was removed (2026-12-01): it becomes Gold.
     colors: (Array.isArray(i.colors) ? i.colors : color ? [color] : []).map((c) => (c === 'Denim' ? 'Blue' : c === 'Mustard' ? 'Gold' : c)).filter((c, n, a) => a.indexOf(c) === n),
     materials: i.materials ?? ((Array.isArray(i.colors) ? i.colors : [color]).includes('Denim') ? ['Denim'] : undefined),

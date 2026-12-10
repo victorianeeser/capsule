@@ -13,7 +13,7 @@ export type Enter = 'push' | 'back' | 'fade' | 'sheet' | 'none'
 /** Top-level views: moving between any two of these is a tab/view switch, not a step deeper. */
 const ROOTS = ['/home', '/home/evening', '/planner', '/planner/month', '/closet', '/stats']
 /** Screens shown as bottom sheets — leaving one just fades the screen underneath back in. */
-const SHEETS = ['/planner/add-clothes']
+const SHEETS: string[] = [] // Add clothes became a full page (2026-12-08)
 
 const tabOf = (p: string) => (p.startsWith('/planner') ? 'planner' : p.startsWith('/closet') ? 'closet' : /^\/(stats|shop)/.test(p) ? 'stats' : /^\/(home|settings|favorites|colors)/.test(p) ? 'home' : 'other')
 const depth = (p: string) => p.split('/').filter(Boolean).length
