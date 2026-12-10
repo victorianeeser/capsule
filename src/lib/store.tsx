@@ -41,6 +41,24 @@ function normalize(saved: State): State {
   }
 }
 
+/**
+ * The live site (GitHub Pages) opens with the owner's closet: every piece and saved outfit, no wear history or plans
+ * (public/starter-closet.json, a closet file; decided 2026-12-10). Only on the very first open of an empty app —
+ * once anything is saved (even after Erase everything) it never loads again. Off unless the build sets VITE_STARTER_CLOSET.
+ */
+async function loadStarter(): Promise<State | undefined> {
+  if (!import.meta.env.VITE_STARTER_CLOSET) return undefined
+  try {
+    const r = await fetch(`${import.meta.env.BASE_URL}starter-closet.json`)
+    if (!r.ok) return undefined
+    const b = await readBackup(await r.blob())
+    await restoreBackup(b)
+    const next = normalize(b.state)
+    await saveState(next)
+    return next
+  } catch { return undefined }
+}
+
 export interface PhotoQueue { total: number; done: number; modelPct: number; failed: number }
 
 function useStoreValue() {
@@ -52,7 +70,7 @@ function useStoreValue() {
   stateRef.current = state
 
   // Load once, then save (debounced) on every change.
-  useEffect(() => { keepStorage(); loadState().then((s) => { if (s) setState(normalize(s)); setReady(true) }) }, [])
+  useEffect(() => { keepStorage(); loadState().then(async (s) => { s ??= await loadStarter(); if (s) setState(normalize(s)); setReady(true) }) }, [])
   useEffect(() => {
     if (!ready) return
     const t = setTimeout(() => saveState(state), 250)
