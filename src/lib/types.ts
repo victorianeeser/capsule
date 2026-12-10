@@ -75,7 +75,7 @@ export interface Profile {
 export interface Draft { date: string; itemIds: string[]; layout?: Placed[]; occasion?: string; note?: string; editingId?: string; reason?: string; suggested?: boolean; favoriteId?: string; forOutfits?: boolean /* started from Closet → Outfits: save as a reusable outfit, no date needed */; outfitId?: string /* editing this saved outfit */; returnTo?: string /* where Save goes back to (e.g. Plan your work week) */ }
 
 export interface State {
-  version: number         // 2 = Athletic category (2026-12-06)
+  version: number         // 2 = Athletic category (2026-12-06); 3 = dark mode default, saved Light switched to Dark once (2026-12-10)
   profile: Profile
   items: Item[]
   outfits: Outfit[]

@@ -28,16 +28,17 @@ const DEFAULT_PROFILE: Profile = {
   onboarded: false, city: 'Lawrence, KS', lat: 38.9717, lon: -95.2353, unit: 'F',
   routine: ['off', 'work', 'work', 'work', 'work', 'work', 'off'], workHours: '9–5', repeatDays: 4, firstPiecesGoal: 15,
 }
-const EMPTY: State = { version: 2, profile: DEFAULT_PROFILE, items: [], outfits: [], planned: [], days: [], wear: [], gaps: [], wishlist: [], auditDone: [], skipped: [] }
+const EMPTY: State = { version: 3, profile: DEFAULT_PROFILE, items: [], outfits: [], planned: [], days: [], wear: [], gaps: [], wishlist: [], auditDone: [], skipped: [] }
 
 /** Brings saved data (from this device or a closet file) up to date with the current app. */
 function normalize(saved: State): State {
   const s = dropScanLeftovers(saved)
   return {
     ...EMPTY, ...s,
-    items: (s.items ?? []).map(migrateItem).map((i) => ((s.version ?? 1) < 2 ? moveToAthletic(i) : i)), version: 2,
+    items: (s.items ?? []).map(migrateItem).map((i) => ((s.version ?? 1) < 2 ? moveToAthletic(i) : i)), version: 3,
     planned: (s.planned ?? []).map((p) => (p.occasion?.startsWith('Work day') ? { ...p, occasion: 'Work' } : p)), // the tag is just "Work" now (2026-12-01)
-    profile: { ...DEFAULT_PROFILE, ...s.profile },
+    // Dark became the default (2026-12-10): Light saved before then (often just the old default) switches to Dark once.
+    profile: { ...DEFAULT_PROFILE, ...s.profile, ...((s.version ?? 1) < 3 && s.profile?.theme === 'light' ? { theme: 'dark' as const } : {}) },
   }
 }
 
