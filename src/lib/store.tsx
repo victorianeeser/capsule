@@ -43,9 +43,11 @@ function normalize(saved: State): State {
 
 /**
  * The live site (GitHub Pages) opens with the owner's closet: every piece and saved outfit, no wear history or plans
- * (public/starter-closet.json, a closet file; decided 2026-12-10). Only on the very first open of an empty app —
- * once anything is saved (even after Erase everything) it never loads again. Off unless the build sets VITE_STARTER_CLOSET.
+ * (public/starter-closet.json, a closet file; decided 2026-12-10). Loads whenever the app has no pieces and no outfits
+ * (also when an earlier visit saved an empty closet), but never after Erase everything (NO_STARTER).
+ * Off unless the build sets VITE_STARTER_CLOSET.
  */
+const NO_STARTER = 'capsule:no-starter'
 async function loadStarter(): Promise<State | undefined> {
   if (!import.meta.env.VITE_STARTER_CLOSET) return undefined
   try {
@@ -70,7 +72,7 @@ function useStoreValue() {
   stateRef.current = state
 
   // Load once, then save (debounced) on every change.
-  useEffect(() => { keepStorage(); loadState().then(async (s) => { s ??= await loadStarter(); if (s) setState(normalize(s)); setReady(true) }) }, [])
+  useEffect(() => { keepStorage(); loadState().then(async (s) => { if (!s?.items?.length && !s?.outfits?.length && !localStorage.getItem(NO_STARTER)) s = (await loadStarter()) ?? s; if (s) setState(normalize(s)); setReady(true) }) }, [])
   useEffect(() => {
     if (!ready) return
     const t = setTimeout(() => saveState(state), 250)
@@ -284,7 +286,7 @@ function useStoreValue() {
 
   /* ---------------- profile & data ---------------- */
   const setProfile = useCallback((p: Partial<Profile>) => update((s) => ({ ...s, profile: { ...s.profile, ...p } })), [update])
-  const resetAll = useCallback(async () => { await eraseAll(); localStorage.removeItem('capsule:weather'); setState(EMPTY) }, [])
+  const resetAll = useCallback(async () => { await eraseAll(); localStorage.removeItem('capsule:weather'); localStorage.setItem(NO_STARTER, '1'); setState(EMPTY) }, [])
   /** Load a closet file: replaces everything on this device. Returns how many pieces it had. */
   const loadBackup = useCallback(async (file: Blob) => {
     const b = await readBackup(file)

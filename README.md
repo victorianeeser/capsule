@@ -1,5 +1,7 @@
 # Capsule
 
+**Live app:** https://victorianeeser.github.io/capsule/ — opens with my closet. On an iPhone, open it in Safari and tap Share → Add to Home Screen.
+
 ## What this is
 A mobile-first web app (installable PWA) that puts my closet in my pocket. I use it at night to plan tomorrow's outfit, and while shopping to see what I already own and what I actually need.
 
@@ -22,7 +24,7 @@ This is a real app I will use every day, not just a class prototype. It needs to
 - **Offline:** Cache the closet (items + images) so it loads with no or weak signal. Use a service worker plus a local cache, and sync when back online.
 - **Weather:** Open-Meteo API (free, no key). Use the device location, with a saved city as a fallback.
 - **Background removal:** Done in the browser on upload so items look clean on a neutral background. Check the library license before choosing one.
-- **Hosting:** Vercel or Netlify, so I can share a link.
+- **Hosting:** GitHub Pages (https://victorianeeser.github.io/capsule/), deployed on every push to main.
 
 ## Design direction
 - I'm designing the hi-fi screens and design system in Figma. Build to match those once they're shared.
